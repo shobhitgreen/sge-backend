@@ -5,6 +5,7 @@ import { areas } from '@/lib/areas';
 import { useHashRoute } from '@/lib/use-hash-route';
 import { AreaPage } from '@/pages/AreaPage.jsx';
 import { Dashboard } from '@/pages/Dashboard.jsx';
+import { ImagesPage } from '@/pages/ImagesPage.jsx';
 import { LoginPage } from '@/pages/LoginPage.jsx';
 import { SettingsPage } from '@/pages/SettingsPage.jsx';
 import { StaffPage } from '@/pages/StaffPage.jsx';
@@ -33,6 +34,7 @@ export function App() {
     <AdminLayout staff={staff} route={route} onSignedOut={() => setSession({ status: 'signed-out' })}>
       {route === 'dashboard' && <Dashboard staff={staff} />}
       {area && <AreaPage key={area.id} staff={staff} area={area} />}
+      {route === 'images' && <ImagesPage staff={staff} />}
       {route === 'staff' && <StaffPage />}
       {route === 'settings' && <SettingsPage />}
     </AdminLayout>

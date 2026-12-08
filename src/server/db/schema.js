@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, index, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 export const staff = pgTable('staff', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -16,6 +16,20 @@ export const staff = pgTable('staff', {
   uniqueIndex('staff_email_unique').on(table.email),
   // There is exactly one Super Admin; the database refuses a second even if two setups race.
   uniqueIndex('staff_single_super_admin').on(table.isSuperAdmin).where(sql`${table.isSuperAdmin}`),
+]);
+
+export const images = pgTable('images', {
+  id: uuid('id').primaryKey(),
+  alt: text('alt').notNull(),
+  width: integer('width').notNull(),
+  height: integer('height').notNull(),
+  /** Size name to `{ key, width, height }`; the key locates the WebP file in image storage. */
+  sizes: jsonb('sizes').notNull(),
+  uploadedBy: uuid('uploaded_by').references(() => staff.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('images_created_at_index').on(table.createdAt),
 ]);
 
 export const staffSessions = pgTable('staff_sessions', {

@@ -19,3 +19,7 @@ export const areas = areaIds.map((id) => ({ id, ...presentation[id] }));
 
 export const canView = (staff, area) => Boolean(staff.permissions[area]);
 export const canEdit = (staff, area) => staff.permissions[area] === 'edit';
+
+/** Images are shared by every area, so any Permission lets you browse them and any edit rights let you change them. */
+export const canViewImages = (staff) => areaIds.some((area) => canView(staff, area));
+export const canEditImages = (staff) => areaIds.some((area) => canEdit(staff, area));

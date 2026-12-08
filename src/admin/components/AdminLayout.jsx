@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { LayoutDashboard, Leaf, LogOut, Settings, ShieldCheck } from 'lucide-react';
+import { ImageIcon, LayoutDashboard, Leaf, LogOut, Settings, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
 import { api } from '@/lib/api';
-import { areas, canView } from '@/lib/areas';
+import { areas, canView, canViewImages } from '@/lib/areas';
 import { cn } from '@/lib/utils';
 
 /** The menu for this Staff member: only the areas they have Permission for, and Staff for the Super Admin. */
@@ -10,6 +10,7 @@ export function menuFor(staff) {
   return [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     ...areas.filter((area) => canView(staff, area.id)),
+    ...(canViewImages(staff) ? [{ id: 'images', label: 'Images', icon: ImageIcon }] : []),
     ...(staff.isSuperAdmin ? [{ id: 'staff', label: 'Staff', icon: ShieldCheck }] : []),
     { id: 'settings', label: 'Settings', icon: Settings },
   ];

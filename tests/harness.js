@@ -1,5 +1,8 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
@@ -35,7 +38,17 @@ export async function startApp(options = {}) {
   cleanup.push(() => database.close());
   await migrate(database);
 
-  const app = createApp({ database, config: { appOrigin: origin, ...options.config } });
+  const uploadsDirectory = await mkdtemp(join(tmpdir(), 'sge-uploads-'));
+  cleanup.push(() => rm(uploadsDirectory, { recursive: true, force: true }));
+
+  const app = createApp({
+    database,
+    config: {
+      appOrigin: origin,
+      images: { storage: 'local', directory: uploadsDirectory, publicUrl: `${origin}/uploads` },
+      ...options.config,
+    },
+  });
   const server = await new Promise((resolve) => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
   });
@@ -107,10 +120,11 @@ export class Client {
   /**
    * @param {string} method
    * @param {string} path
-   * @param {{ body?: unknown, origin?: string | null, cookie?: string, rawBody?: string, headers?: Record<string, string> }} [options]
-   *   `cookie` replaces the stored cookies for this request; `rawBody` sends text as JSON without encoding it.
+   * @param {{ body?: unknown, origin?: string | null, cookie?: string, rawBody?: string, form?: FormData, headers?: Record<string, string> }} [options]
+   *   `cookie` replaces the stored cookies for this request; `rawBody` sends text as JSON without encoding it;
+   *   `form` sends a multipart form.
    */
-  async request(method, path, { body, origin: requestOrigin = origin, cookie, rawBody, headers: extraHeaders } = {}) {
+  async request(method, path, { body, origin: requestOrigin = origin, cookie, rawBody, form, headers: extraHeaders } = {}) {
     const headers = { ...extraHeaders };
     if (body !== undefined || rawBody !== undefined) headers['content-type'] = 'application/json';
     if (requestOrigin) headers.origin = requestOrigin;
@@ -119,7 +133,7 @@ export class Client {
     const response = await fetch(this.baseUrl + path, {
       method,
       headers,
-      body: rawBody ?? (body === undefined ? undefined : JSON.stringify(body)),
+      body: form ?? rawBody ?? (body === undefined ? undefined : JSON.stringify(body)),
     });
     for (const cookie of response.headers.getSetCookie()) {
       const [pair, ...attributes] = cookie.split(';');
@@ -135,6 +149,24 @@ export class Client {
   get(path, options) { return this.request('GET', path, options); }
   post(path, body, options) { return this.request('POST', path, { ...options, body }); }
   put(path, body, options) { return this.request('PUT', path, { ...options, body }); }
+  patch(path, body, options) { return this.request('PATCH', path, { ...options, body }); }
+
+  /**
+   * Uploads an image the way the admin panel's form does.
+   * @param {{ data?: Buffer, filename?: string, type?: string, alt?: string }} upload
+   */
+  uploadImage({ data, filename = 'photo.png', type = 'image/png', alt }) {
+    const form = new FormData();
+    if (alt !== undefined) form.set('alt', alt);
+    if (data) form.set('file', new Blob([new Uint8Array(data)], { type }), filename);
+    return this.request('POST', '/api/admin/images', { form });
+  }
+
+  /** Fetches a public URL from this app, whatever origin the URL names. @param {string} url */
+  async fetchPublic(url) {
+    const response = await fetch(this.baseUrl + new URL(url).pathname);
+    return { status: response.status, type: response.headers.get('content-type'), data: Buffer.from(await response.arrayBuffer()) };
+  }
 
   /** @param {{ email: string, password: string }} login */
   async logIn(login) {

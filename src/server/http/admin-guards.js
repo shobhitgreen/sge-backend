@@ -1,4 +1,4 @@
-import { hasPermission } from '../staff/permissions.js';
+import { areas, hasPermission } from '../staff/permissions.js';
 import { readCookie, staffCookie } from './cookies.js';
 import { HttpError } from './errors.js';
 
@@ -19,16 +19,31 @@ export const signedInStaff = (staffAuth) => async (request, response, next) => {
 
 const readMethods = new Set(['GET', 'HEAD']);
 
+/** Reading needs view rights; anything else needs edit rights. @param {import('express').Request} request */
+const levelFor = (request) => (readMethods.has(request.method) ? 'view' : 'edit');
+
 /**
- * Guards every route in an area: reading needs view rights and anything else needs edit rights.
- * Use after `signedInStaff`.
+ * Guards every route in an area. Use after `signedInStaff`.
  * @param {import('../staff/permissions.js').Area} area
  * @returns {import('express').RequestHandler}
  */
 export const areaPermission = (area) => (request, response, next) => {
-  const level = readMethods.has(request.method) ? 'view' : 'edit';
+  const level = levelFor(request);
   if (!hasPermission(response.locals.staff, area, level)) {
     throw new HttpError(403, 'no-permission', `You don't have Permission to ${level} this area.`);
+  }
+  next();
+};
+
+/**
+ * Guards things shared by every area, such as images: the Permission is needed in at least one area.
+ * Use after `signedInStaff`.
+ * @type {import('express').RequestHandler}
+ */
+export const anyAreaPermission = (request, response, next) => {
+  const level = levelFor(request);
+  if (!areas.some((area) => hasPermission(response.locals.staff, area, level))) {
+    throw new HttpError(403, 'no-permission', `You need Permission to ${level} at least one area.`);
   }
   next();
 };

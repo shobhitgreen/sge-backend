@@ -15,6 +15,13 @@
       "when": 1796715051624,
       "tag": "0001_staff_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796717278944,
+      "tag": "0002_images",
+      "breakpoints": true
     }
   ]
 }

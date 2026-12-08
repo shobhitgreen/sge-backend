@@ -9,7 +9,10 @@
     "strict": false,
     "skipLibCheck": true,
     "jsx": "react-jsx",
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "multer": ["./node_modules/@types/multer/index.d.ts"]
+    }
   },
   "include": ["src/server", "src/cli", "tests", "scripts"]
 }

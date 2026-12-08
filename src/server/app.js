@@ -1,7 +1,10 @@
 import express from 'express';
 import { errorHandler, HttpError } from './http/errors.js';
 import { originCheck } from './http/origin-check.js';
-import { areaPermission, signedInStaff, superAdminOnly } from './http/admin-guards.js';
+import { anyAreaPermission, areaPermission, signedInStaff, superAdminOnly } from './http/admin-guards.js';
+import { createImages } from './images/images.js';
+import { storageFromConfig } from './images/storage.js';
+import { imageRoutes } from './routes/images.js';
 import { settingsRoutes } from './routes/settings.js';
 import { staffAuthRoutes } from './routes/staff-auth.js';
 import { staffMemberRoutes } from './routes/staff-members.js';
@@ -10,12 +13,18 @@ import { createStaffMembers } from './staff/staff-members.js';
 import { areas } from './staff/permissions.js';
 
 /**
- * @param {{ database: import('./db/client.js').Database, config: { appOrigin: string, trustProxy?: number } }} dependencies
+ * @param {{
+ *   database: import('./db/client.js').Database,
+ *   config: { appOrigin: string, trustProxy?: number, images: import('./config.js').ImageConfig },
+ * }} dependencies
  */
 export function createApp({ database, config }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy ?? false);
+  if (config.images.storage === 'local') {
+    app.use('/uploads', express.static(config.images.directory, { maxAge: '1y', immutable: true, index: false, fallthrough: false }));
+  }
   app.use('/api', originCheck([config.appOrigin]));
   app.use(express.json({ limit: '100kb' }));
 
@@ -26,9 +35,11 @@ export function createApp({ database, config }) {
 
   const staffAuth = createStaffAuth(database);
   const signedIn = signedInStaff(staffAuth);
+  const images = createImages({ database, storage: storageFromConfig(config.images) });
   app.use('/api/admin/auth', staffAuthRoutes({ staffAuth, signedIn, secureCookies: config.appOrigin.startsWith('https:') }));
   app.use('/api/admin/settings', signedIn, settingsRoutes({ staffAuth }));
   app.use('/api/admin/staff', signedIn, superAdminOnly, staffMemberRoutes({ staffMembers: createStaffMembers(database) }));
+  app.use('/api/admin/images', signedIn, anyAreaPermission, imageRoutes({ images }));
   for (const area of areas) app.use(`/api/admin/${area}`, signedIn, areaPermission(area));
   app.use('/api', () => {
     throw new HttpError(404, 'not-found', 'There is nothing at this address.');

@@ -9,16 +9,17 @@ export class ApiError extends Error {
 
 /**
  * @param {string} path
- * @param {{ method?: string, body?: unknown }} [options]
+ * @param {{ method?: string, body?: unknown }} [options] A `FormData` body is sent as a multipart form; anything else as JSON.
  */
 export async function api(path, { method = 'GET', body } = {}) {
+  const isForm = body instanceof FormData;
   let response;
   try {
     response = await fetch(`/api${path}`, {
       method,
       credentials: 'same-origin',
-      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: body === undefined || isForm ? undefined : { 'content-type': 'application/json' },
+      body: body === undefined || isForm ? /** @type {FormData | undefined} */ (body) : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, { code: 'offline', message: 'Could not reach the server. Check your connection and try again.' });

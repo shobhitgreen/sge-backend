@@ -40,3 +40,5 @@ Tests exercise the app only through its HTTP API and its commands, never through
 ## Production
 
 Set `NODE_ENV=production`, an `https://` `APP_ORIGIN` (cookies are then marked secure), a production `DATABASE_URL` with TLS, and `PORT`. Behind a reverse proxy or load balancer, set `TRUST_PROXY` to the number of proxies in front of the app (usually `1`) so login limits apply to each visitor's real address rather than the proxy's; leave it `0` when the app is reached directly. Run `npm ci`, `npm run build` and `npm run db:migrate`, create the Super Admin once, then `npm start`. Hosting has not been chosen yet; the app only needs Node.js 24 and PostgreSQL.
+
+Uploaded images go to the folder in `UPLOADS_DIR` by default, which only suits a single server with a persistent disk. On hosts without one, or with several servers, set `IMAGE_STORAGE=s3` and the `S3_*` settings in `.env.example` to use AWS S3, Cloudflare R2 or another S3-compatible bucket; no code changes are needed.
