@@ -2,24 +2,23 @@ import { Router } from 'express';
 import { HttpError } from '../http/errors.js';
 
 /**
- * @template T
- * @param {T} outcome
- * @returns {Exclude<T, { result: 'invalid' | 'not-found' }>}
+ * @typedef {import('../team/team-members.js').TeamMember} TeamMember
+ * @typedef {import('../publishing/website.js').WebsiteRefresh} WebsiteRefresh
  */
-function doneOrThrow(outcome) {
-  const { result } = /** @type {{ result: string, problems?: Record<string, string> }} */ (outcome);
-  if (result === 'invalid') {
-    throw new HttpError(400, 'invalid-input', 'Check the highlighted fields.', /** @type {any} */ (outcome).problems);
-  }
-  if (result === 'not-found') throw new HttpError(404, 'not-found', 'There is no such Team Member.');
-  return /** @type {any} */ (outcome);
-}
 
 /**
- * Responds with the Team Member and, when the change affects the website, whether the website refreshed.
- * @param {{ teamMember: object, website?: string }} outcome
+ * The response for a change to one Team Member, saying whether the website refreshed when the change affects it.
+ * @param {{ result: 'done', teamMember: TeamMember, website?: WebsiteRefresh }
+ *   | { result: 'invalid', problems: Record<string, string> }
+ *   | { result: 'not-found' }} outcome
  */
-const body = ({ teamMember, website }) => (website ? { teamMember, website } : { teamMember });
+function teamMemberOrThrow(outcome) {
+  switch (outcome.result) {
+    case 'done': return outcome.website ? { teamMember: outcome.teamMember, website: outcome.website } : { teamMember: outcome.teamMember };
+    case 'invalid': throw new HttpError(400, 'invalid-input', 'Check the highlighted fields.', outcome.problems);
+    case 'not-found': throw new HttpError(404, 'not-found', 'There is no such Team Member.');
+  }
+}
 
 /**
  * Team Members management; use after `signedInStaff` and `areaPermission('team')`.
@@ -33,28 +32,29 @@ export function teamMemberRoutes({ teamMembers }) {
   });
 
   router.post('/', async (request, response) => {
-    response.status(201).json(body(doneOrThrow(await teamMembers.create(request.body))));
+    response.status(201).json(teamMemberOrThrow(await teamMembers.create(request.body)));
   });
 
   router.put('/order', async (request, response) => {
-    const { website } = doneOrThrow(await teamMembers.reorder(request.body?.ids));
-    response.json({ teamMembers: await teamMembers.list(), website });
+    const outcome = await teamMembers.reorder(request.body?.ids);
+    if (outcome.result === 'invalid') throw new HttpError(400, 'invalid-input', 'Check the highlighted fields.', outcome.problems);
+    response.json({ teamMembers: await teamMembers.list(), website: outcome.website });
   });
 
   router.put('/:id', async (request, response) => {
-    response.json(body(doneOrThrow(await teamMembers.update(request.params.id, request.body))));
+    response.json(teamMemberOrThrow(await teamMembers.update(request.params.id, request.body)));
   });
 
   router.post('/:id/publish', async (request, response) => {
-    response.json(body(doneOrThrow(await teamMembers.publish(request.params.id))));
+    response.json(teamMemberOrThrow(await teamMembers.publish(request.params.id)));
   });
 
   router.post('/:id/unpublish', async (request, response) => {
-    response.json(body(doneOrThrow(await teamMembers.unpublish(request.params.id))));
+    response.json(teamMemberOrThrow(await teamMembers.unpublish(request.params.id)));
   });
 
   router.delete('/:id', async (request, response) => {
-    const { website } = doneOrThrow(await teamMembers.remove(request.params.id));
+    const { website } = teamMemberOrThrow(await teamMembers.remove(request.params.id));
     response.json(website ? { website } : {});
   });
 

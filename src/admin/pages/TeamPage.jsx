@@ -26,7 +26,7 @@ export function TeamPage({ staff }) {
   const replace = (updated) => setMembers((current) => current.map((member) => (member.id === updated.id ? updated : member)));
 
   /** Runs a change that affects the website and reports how the website took it. */
-  async function act(request, done, apply) {
+  async function changeWebsiteContent(request, done, apply) {
     setPending(true);
     setMessage({});
     try {
@@ -43,7 +43,7 @@ export function TeamPage({ staff }) {
   function move(index, offset) {
     const ids = members.map(({ id }) => id);
     [ids[index], ids[index + offset]] = [ids[index + offset], ids[index]];
-    act(() => api('/admin/team/order', { method: 'PUT', body: { ids } }), 'Order saved.', ({ teamMembers }) => setMembers(teamMembers));
+    changeWebsiteContent(() => api('/admin/team/order', { method: 'PUT', body: { ids } }), 'Order saved.', ({ teamMembers }) => setMembers(teamMembers));
   }
 
   return (
@@ -89,11 +89,11 @@ export function TeamPage({ staff }) {
               replace(updated);
               setMessage({ success: 'Draft saved. Publish to show the changes on the website.' });
             }}
-            onPublish={() => act(() => api(`/admin/team/${member.id}/publish`, { method: 'POST' }), 'Published.', ({ teamMember }) => replace(teamMember))}
-            onUnpublish={() => act(() => api(`/admin/team/${member.id}/unpublish`, { method: 'POST' }), 'Hidden from the website.', ({ teamMember }) => replace(teamMember))}
+            onPublish={() => changeWebsiteContent(() => api(`/admin/team/${member.id}/publish`, { method: 'POST' }), 'Published.', ({ teamMember }) => replace(teamMember))}
+            onUnpublish={() => changeWebsiteContent(() => api(`/admin/team/${member.id}/unpublish`, { method: 'POST' }), 'Hidden from the website.', ({ teamMember }) => replace(teamMember))}
             onRemove={() => {
               if (!window.confirm(`Remove ${member.draft.name}? This can't be undone.`)) return;
-              act(() => api(`/admin/team/${member.id}`, { method: 'DELETE' }), 'Removed.', () => setMembers((current) => current.filter(({ id }) => id !== member.id)));
+              changeWebsiteContent(() => api(`/admin/team/${member.id}`, { method: 'DELETE' }), 'Removed.', () => setMembers((current) => current.filter(({ id }) => id !== member.id)));
             }}
           />
         ))}

@@ -30,7 +30,17 @@ import { isUuid } from '../db/ids.js';
  */
 export function createPublishableCollection({ db, table, clean, pagesShowingIt, website }) {
   const ordered = [asc(table.position), asc(table.createdAt)];
-  const refreshWebsite = () => website.refresh(pagesShowingIt);
+  /** @returns {Promise<number>} */
+  async function nextPosition() {
+    const [{ last }] = await db.select({ last: max(table.position) }).from(table);
+    return (last ?? -1) + 1;
+  }
+
+  /** After a change the website shows, asks it to refresh and records how that went. @param {Outcome} outcome */
+  async function refreshingWebsite(outcome) {
+    if (outcome.result !== 'done') return outcome;
+    return { ...outcome, website: await website.refresh(pagesShowingIt) };
+  }
 
   /**
    * @param {string} id
@@ -60,8 +70,7 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
     async create(input) {
       const cleaned = await clean(input);
       if ('problems' in cleaned) return { result: 'invalid', problems: cleaned.problems };
-      const [{ last }] = await db.select({ last: max(table.position) }).from(table);
-      const [row] = await db.insert(table).values({ draft: cleaned.value, position: (last ?? -1) + 1 }).returning();
+      const [row] = await db.insert(table).values({ draft: cleaned.value, position: await nextPosition() }).returning();
       return { result: 'done', row };
     },
 
@@ -74,9 +83,8 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
     async importPublished(importKey, input) {
       const cleaned = await clean(input);
       if ('problems' in cleaned) return { result: 'invalid', problems: cleaned.problems };
-      const [{ last }] = await db.select({ last: max(table.position) }).from(table);
       const added = await db.insert(table)
-        .values({ draft: cleaned.value, published: cleaned.value, publishedAt: new Date(), position: (last ?? -1) + 1, importKey })
+        .values({ draft: cleaned.value, published: cleaned.value, publishedAt: new Date(), position: await nextPosition(), importKey })
         .onConflictDoNothing({ target: table.importKey })
         .returning({ id: table.id });
       return { result: added.length ? 'added' : 'kept' };
@@ -94,27 +102,24 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
 
     /** @param {string} id @returns {Promise<Outcome>} */
     async publish(id) {
-      const outcome = await changeOne(id, async () => (await db.update(table)
+      return refreshingWebsite(await changeOne(id, async () => (await db.update(table)
         .set({ published: sql`${table.draft}`, publishedAt: new Date(), updatedAt: new Date() })
         .where(eq(table.id, id))
-        .returning())[0]);
-      return outcome.result === 'done' ? { ...outcome, website: await refreshWebsite() } : outcome;
+        .returning())[0]));
     },
 
     /** @param {string} id @returns {Promise<Outcome>} */
     async unpublish(id) {
-      const outcome = await changeOne(id, async () => (await db.update(table)
+      return refreshingWebsite(await changeOne(id, async () => (await db.update(table)
         .set({ published: null, publishedAt: null, updatedAt: new Date() })
         .where(eq(table.id, id))
-        .returning())[0]);
-      return outcome.result === 'done' ? { ...outcome, website: await refreshWebsite() } : outcome;
+        .returning())[0]));
     },
 
     /** @param {string} id @returns {Promise<Outcome>} */
     async remove(id) {
       const outcome = await changeOne(id, async () => (await db.delete(table).where(eq(table.id, id)).returning())[0]);
-      if (outcome.result !== 'done' || outcome.row.published === null) return outcome;
-      return { ...outcome, website: await refreshWebsite() };
+      return outcome.result === 'done' && outcome.row.published === null ? outcome : refreshingWebsite(outcome);
     },
 
     /**
@@ -134,7 +139,7 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
           await tx.update(table).set({ position }).where(eq(table.id, id));
         }
       });
-      return { result: 'done', website: await refreshWebsite() };
+      return { result: 'done', website: await website.refresh(pagesShowingIt) };
     },
   };
 }

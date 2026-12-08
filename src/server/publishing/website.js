@@ -5,7 +5,7 @@
 
 /**
  * Tells the website which pages to rebuild after content changes, through its revalidation endpoint.
- * @param {{ url: string, revalidateSecret: string } | null} website
+ * @param {import('../config.js').WebsiteConfig | null} website
  */
 export function createWebsiteNotifier(website) {
   return {

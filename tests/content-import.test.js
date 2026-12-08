@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { startApp } from './harness.js';
 
-const existingTeam = [
+const existingTeamMembers = [
   ['Uttam Prakash Tiwari', 'Founder & Managing Director', false],
   ['Shailee Tiwari', 'Founder & CEO', false],
   ['Prince Gandhi', 'Founder & CTO', false],
@@ -18,7 +18,7 @@ test('the content import publishes the six existing Team Members, with their pho
 
   assert.equal(imported.code, 0, imported.output);
   const members = (await app.client.get('/api/public/team-members')).body.teamMembers;
-  assert.deepEqual(members.map(({ name, role, image }) => [name, role, image !== null]), existingTeam);
+  assert.deepEqual(members.map(({ name, role, image }) => [name, role, image !== null]), existingTeamMembers);
   const photo = await app.client.fetchPublic(members[3].image.sizes.small.url);
   assert.equal(photo.status, 200);
   assert.equal(photo.type, 'image/webp');

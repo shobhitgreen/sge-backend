@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { createElement, useEffect, useState } from 'react';
 import { AdminLayout, menuFor } from '@/components/AdminLayout.jsx';
 import { api } from '@/lib/api';
 import { areas } from '@/lib/areas';
@@ -10,6 +10,9 @@ import { LoginPage } from '@/pages/LoginPage.jsx';
 import { SettingsPage } from '@/pages/SettingsPage.jsx';
 import { StaffPage } from '@/pages/StaffPage.jsx';
 import { TeamPage } from '@/pages/TeamPage.jsx';
+
+/** Areas that have their own screen; the rest show a placeholder until they are built. */
+const areaPages = { team: TeamPage };
 
 export function App() {
   const [session, setSession] = useState({ status: 'loading' });
@@ -34,8 +37,7 @@ export function App() {
   return (
     <AdminLayout staff={staff} route={route} onSignedOut={() => setSession({ status: 'signed-out' })}>
       {route === 'dashboard' && <Dashboard staff={staff} />}
-      {route === 'team' && <TeamPage staff={staff} />}
-      {area && route !== 'team' && <AreaPage key={area.id} staff={staff} area={area} />}
+      {area && (areaPages[area.id] ? createElement(areaPages[area.id], { staff }) : <AreaPage key={area.id} staff={staff} area={area} />)}
       {route === 'images' && <ImagesPage staff={staff} />}
       {route === 'staff' && <StaffPage />}
       {route === 'settings' && <SettingsPage />}

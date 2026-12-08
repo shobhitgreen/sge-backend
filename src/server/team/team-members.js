@@ -119,7 +119,7 @@ export function createTeamMembers({ database: { db }, images, website }) {
     remove: async (id) => withTeamMember(await collection.remove(id)),
     /** @param {unknown} ids */
     reorder: (ids) => collection.reorder(ids),
-    /** @param {string} importKey @param {{ name: string, role: string, imageId: string | null }} details */
+    /** @param {string} importKey @param {TeamMemberContent} details */
     importPublished: (importKey, details) => collection.importPublished(importKey, details),
   };
 }

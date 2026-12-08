@@ -3,7 +3,7 @@
  * each one so the import can tell which are already in the database; never change a key once imported.
  * `photo` is a file in `content/seed/team/`.
  */
-export const team = [
+export const teamMembers = [
   { key: 'team/uttam-prakash-tiwari', name: 'Uttam Prakash Tiwari', role: 'Founder & Managing Director' },
   { key: 'team/shailee-tiwari', name: 'Shailee Tiwari', role: 'Founder & CEO' },
   { key: 'team/prince-gandhi', name: 'Prince Gandhi', role: 'Founder & CTO' },

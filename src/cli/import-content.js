@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { team } from '../../content/seed/team.js';
+import { teamMembers as seedTeamMembers } from '../../content/seed/team.js';
 import { loadConfig } from '../server/config.js';
 import { connect } from '../server/db/client.js';
 import { createImages } from '../server/images/images.js';
@@ -19,13 +19,13 @@ try {
   const teamMembers = createTeamMembers({ database, images, website });
 
   let added = 0;
-  for (const { key, name, role, photo } of team) {
+  for (const { key, name, role, photo } of seedTeamMembers) {
     const imageId = photo ? (await importPhoto(images, key, name, photo)).id : null;
     const outcome = await teamMembers.importPublished(key, { name, role, imageId });
     if (outcome.result === 'invalid') throw new Error(`Team Member ${key} is not valid: ${JSON.stringify(outcome.problems)}`);
     if (outcome.result === 'added') added++;
   }
-  console.log(`Team Members: ${added} added, ${team.length - added} already imported.`);
+  console.log(`Team Members: ${added} added, ${seedTeamMembers.length - added} already imported.`);
   if (added) console.log(`Asking the website to refresh: ${await website.refresh(['/about'])}.`);
 } finally {
   await database.close();
