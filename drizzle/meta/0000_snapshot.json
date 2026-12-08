@@ -1,5 +1,5 @@
 {
-  "id": "6d3a15b8-bb3d-4b43-8d64-605867e9afb6",
+  "id": "6c9772d6-2cb7-424d-9dbc-92cb4cbf10a6",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -40,12 +40,11 @@
           "notNull": true,
           "default": false
         },
-        "active": {
-          "name": "active",
-          "type": "boolean",
+        "deactivated_at": {
+          "name": "deactivated_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true,
-          "default": true
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",

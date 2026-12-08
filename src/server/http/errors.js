@@ -23,6 +23,9 @@ export function errorHandler(error, request, response, next) {
   if (error?.type === 'entity.parse.failed') {
     return response.status(400).json({ error: { code: 'invalid-json', message: 'The request body could not be read.' } });
   }
+  if (error?.type === 'entity.too.large') {
+    return response.status(413).json({ error: { code: 'too-large', message: 'The request is too large.' } });
+  }
   console.error(error);
   response.status(500).json({ error: { code: 'internal', message: 'Something went wrong. Try again.' } });
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { startApp } from './harness.js';
 
-const email = 'owner@shobhitgreenenergy.com';
+const email = 'superadmin@shobhitgreenenergy.com';
 const password = 'a long and unique passphrase';
 
 test('changes from another origin, or with no origin, are refused', async () => {
@@ -31,6 +31,15 @@ test('a body that is not valid JSON gets a JSON error', async () => {
 
   assert.equal(response.status, 400);
   assert.equal(response.body.error.code, 'invalid-json');
+});
+
+test('a body that is too large is refused with a JSON error', async () => {
+  const { client } = await startApp();
+
+  const response = await client.post('/api/admin/auth/login', { email, password: 'x'.repeat(200_000) });
+
+  assert.equal(response.status, 413);
+  assert.equal(response.body.error.code, 'too-large');
 });
 
 test('a login with missing fields names each missing field', async () => {

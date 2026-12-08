@@ -1,14 +1,15 @@
 /**
- * Counts failures per key in a sliding window. In-memory, so each server process counts on its own.
- * @param {{ maxFailures: number, windowMs: number, now?: () => number }} options
+ * Counts failures per key in a sliding window. In-memory, so each server process counts on its own
+ * and counts reset when the process restarts.
+ * @param {{ maxFailures: number, windowMs: number }} options
  */
-export function createAttemptLimiter({ maxFailures, windowMs, now = Date.now }) {
+export function createAttemptLimiter({ maxFailures, windowMs }) {
   /** @type {Map<string, number[]>} */
   const failures = new Map();
 
   /** @param {string} key */
   const recent = (key) => {
-    const cutoff = now() - windowMs;
+    const cutoff = Date.now() - windowMs;
     const kept = (failures.get(key) ?? []).filter((time) => time > cutoff);
     if (kept.length) failures.set(key, kept);
     else failures.delete(key);
@@ -20,7 +21,7 @@ export function createAttemptLimiter({ maxFailures, windowMs, now = Date.now }) 
     isBlocked: (key) => recent(key).length >= maxFailures,
     /** @param {string} key */
     recordFailure(key) {
-      failures.set(key, [...recent(key), now()]);
+      failures.set(key, [...recent(key), Date.now()]);
     },
     /** @param {string} key */
     clear(key) {

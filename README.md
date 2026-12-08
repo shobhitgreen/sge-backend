@@ -39,4 +39,4 @@ Tests exercise the app only through its HTTP API and its commands, never through
 
 ## Production
 
-Set `NODE_ENV=production`, an `https://` `APP_ORIGIN` (cookies are then marked secure), a production `DATABASE_URL` with TLS, and `PORT`. Run `npm ci`, `npm run build` and `npm run db:migrate`, create the Super Admin once, then `npm start`. Hosting has not been chosen yet; the app only needs Node.js 24 and PostgreSQL.
+Set `NODE_ENV=production`, an `https://` `APP_ORIGIN` (cookies are then marked secure), a production `DATABASE_URL` with TLS, and `PORT`. Behind a reverse proxy or load balancer, set `TRUST_PROXY` to the number of proxies in front of the app (usually `1`) so login limits apply to each visitor's real address rather than the proxy's; leave it `0` when the app is reached directly. Run `npm ci`, `npm run build` and `npm run db:migrate`, create the Super Admin once, then `npm start`. Hosting has not been chosen yet; the app only needs Node.js 24 and PostgreSQL.

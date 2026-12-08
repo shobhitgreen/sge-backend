@@ -4,7 +4,7 @@ CREATE TABLE "staff" (
 	"name" text NOT NULL,
 	"password_hash" text NOT NULL,
 	"is_super_admin" boolean DEFAULT false NOT NULL,
-	"active" boolean DEFAULT true NOT NULL,
+	"deactivated_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );

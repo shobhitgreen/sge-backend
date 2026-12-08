@@ -1,4 +1,3 @@
-/** An API error with the server's code, message and optional field-level messages. */
 export class ApiError extends Error {
   constructor(status, { code, message, fields } = {}) {
     super(message ?? 'Something went wrong. Try again.');

@@ -5,11 +5,12 @@ import { staffAuthRoutes } from './routes/staff-auth.js';
 import { createStaffAuth } from './staff/staff-auth.js';
 
 /**
- * @param {{ database: import('./db/client.js').Database, config: { appOrigin: string } }} dependencies
+ * @param {{ database: import('./db/client.js').Database, config: { appOrigin: string, trustProxy?: number } }} dependencies
  */
 export function createApp({ database, config }) {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', config.trustProxy ?? false);
   app.use('/api', originCheck([config.appOrigin]));
   app.use(express.json({ limit: '100kb' }));
 

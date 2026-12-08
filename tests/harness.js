@@ -25,11 +25,11 @@ export async function startApp(options = {}) {
     for (const step of cleanup.reverse()) await step();
   });
 
-  const admin = new pg.Client({ connectionString: serverUrl });
-  await admin.connect();
-  cleanup.push(() => admin.end());
-  await admin.query(`CREATE DATABASE ${name}`);
-  cleanup.push(() => admin.query(`DROP DATABASE ${name} WITH (FORCE)`));
+  const maintenance = new pg.Client({ connectionString: serverUrl });
+  await maintenance.connect();
+  cleanup.push(() => maintenance.end());
+  await maintenance.query(`CREATE DATABASE ${name}`);
+  cleanup.push(() => maintenance.query(`DROP DATABASE ${name} WITH (FORCE)`));
 
   const database = connect(databaseUrl);
   cleanup.push(() => database.close());
@@ -46,8 +46,6 @@ export async function startApp(options = {}) {
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
   return {
-    baseUrl,
-    database,
     client: new Client(baseUrl),
     newClient: () => new Client(baseUrl),
     /** Runs `src/cli/super-admin.js` against this test's database, typing each answer on its own line. */
@@ -84,11 +82,11 @@ export class Client {
   /**
    * @param {string} method
    * @param {string} path
-   * @param {{ body?: unknown, origin?: string | null, cookie?: string, rawBody?: string }} [options]
+   * @param {{ body?: unknown, origin?: string | null, cookie?: string, rawBody?: string, headers?: Record<string, string> }} [options]
    *   `cookie` replaces the stored cookies for this request; `rawBody` sends text as JSON without encoding it.
    */
-  async request(method, path, { body, origin: requestOrigin = origin, cookie, rawBody } = {}) {
-    const headers = {};
+  async request(method, path, { body, origin: requestOrigin = origin, cookie, rawBody, headers: extraHeaders } = {}) {
+    const headers = { ...extraHeaders };
     if (body !== undefined || rawBody !== undefined) headers['content-type'] = 'application/json';
     if (requestOrigin) headers.origin = requestOrigin;
     const stored = [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; ');

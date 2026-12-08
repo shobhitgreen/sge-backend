@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { sessionMaxAgeSeconds } from '../staff/staff-auth.js';
+import { lockoutMinutes, sessionMaxAgeSeconds } from '../staff/staff-auth.js';
 import { readCookie } from '../http/cookies.js';
 import { HttpError } from '../http/errors.js';
 
@@ -19,10 +19,10 @@ export function staffAuthRoutes({ staffAuth, secureCookies }) {
     if (typeof password !== 'string' || !password) fields.password = 'Enter your password.';
     if (Object.keys(fields).length) throw new HttpError(400, 'invalid-input', 'Check the highlighted fields.', fields);
 
-    const session = await staffAuth.logIn({ email, password });
+    const session = await staffAuth.logIn({ email, password, address: request.ip ?? '' });
     if (session.result !== 'signed-in') {
       throw session.result === 'limited'
-        ? new HttpError(429, 'too-many-attempts', 'Too many failed attempts. Wait 15 minutes and try again.')
+        ? new HttpError(429, 'too-many-attempts', `Too many failed attempts. Wait ${lockoutMinutes} minutes and try again.`)
         : new HttpError(401, 'invalid-credentials', 'The email or password is incorrect.');
     }
     response.cookie(staffCookie, session.token, { ...cookieOptions, maxAge: sessionMaxAgeSeconds * 1000 });

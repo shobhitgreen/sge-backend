@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { startApp } from './harness.js';
 
-const email = 'owner@shobhitgreenenergy.com';
+const email = 'superadmin@shobhitgreenenergy.com';
 const password = 'a long and unique passphrase';
 
 test('the setup command creates a Super Admin who can log in', async () => {

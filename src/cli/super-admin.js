@@ -2,18 +2,15 @@ import { createInterface } from 'node:readline';
 import { input, password as hiddenInput } from '@inquirer/prompts';
 import { connect } from '../server/db/client.js';
 import { createStaffAuth, SetupError } from '../server/staff/staff-auth.js';
-import { passwordLength } from '../server/staff/rules.js';
+import { passwordLength } from '../server/staff/credentials.js';
+import { requireDatabaseUrl } from './environment.js';
 
-const usage = 'Usage: node src/cli/super-admin.js <create|reset>';
 const command = process.argv[2];
 if (command !== 'create' && command !== 'reset') {
-  console.error(usage);
+  console.error('Usage: node src/cli/super-admin.js <create|reset>');
   process.exit(2);
 }
-if (!process.env.DATABASE_URL) {
-  console.error('DATABASE_URL is not set. Copy .env.example to .env or set it in the environment.');
-  process.exit(2);
-}
+const databaseUrl = requireDatabaseUrl();
 
 const ask = process.stdin.isTTY ? askInTerminal() : askFromPipe();
 const email = await ask.text('Super Admin email:');
@@ -26,7 +23,7 @@ if (password !== confirmation) {
   process.exit(1);
 }
 
-const database = connect(process.env.DATABASE_URL);
+const database = connect(databaseUrl);
 try {
   const staffAuth = createStaffAuth(database);
   if (command === 'create') {
