@@ -45,6 +45,7 @@ export async function startApp(options = {}) {
   });
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
+  /** @returns {Client} */
   const newClient = () => new Client(baseUrl);
   const superAdmin = (command, answers) => runCommand(['src/cli/super-admin.js', command], answers, { DATABASE_URL: databaseUrl });
   return {
@@ -53,17 +54,29 @@ export async function startApp(options = {}) {
     /** Runs `src/cli/super-admin.js` against this test's database, typing each answer on its own line. */
     superAdmin,
     /** Creates the Super Admin with the setup command and returns a client logged in as them. */
-    async signedInSuperAdmin() {
-      const setup = await superAdmin('create', [superAdminLogin.email, superAdminLogin.password, superAdminLogin.password]);
-      if (setup.code !== 0) throw new Error(setup.output);
-      const client = newClient();
-      await client.logIn(superAdminLogin);
-      return client;
+    signedInSuperAdmin,
+    /** Has the Super Admin create `priya`, then returns clients logged in as each of them. */
+    async withStaffMember() {
+      const superAdmin = await signedInSuperAdmin();
+      const created = await superAdmin.post('/api/admin/staff', priya);
+      if (created.status !== 201) throw new Error(JSON.stringify(created.body));
+      const staff = newClient();
+      await staff.logIn(priya);
+      return { superAdmin, staff, id: created.body.staff.id };
     },
   };
+
+  async function signedInSuperAdmin() {
+    const setup = await superAdmin('create', [superAdminLogin.email, superAdminLogin.password, superAdminLogin.password]);
+    if (setup.code !== 0) throw new Error(setup.output);
+    const client = newClient();
+    await client.logIn(superAdminLogin);
+    return client;
+  }
 }
 
 export const superAdminLogin = { email: 'superadmin@shobhitgreenenergy.com', password: 'a long and unique passphrase' };
+export const priya = { name: 'Priya Shah', email: 'priya@shobhitgreenenergy.com', password: 'priya initial passphrase' };
 
 /**
  * @param {string[]} args

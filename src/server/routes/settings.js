@@ -1,7 +1,6 @@
 import { Router } from 'express';
-import { readCookie } from '../http/cookies.js';
 import { HttpError } from '../http/errors.js';
-import { staffCookie } from './staff-auth.js';
+import { lockoutMinutes } from '../staff/staff-auth.js';
 
 /**
  * The signed-in Staff member's own account settings; use after `signedInStaff`.
@@ -14,10 +13,13 @@ export function settingsRoutes({ staffAuth }) {
     const { currentPassword, newPassword } = request.body ?? {};
     const change = await staffAuth.changePassword({
       staffId: response.locals.staff.id,
-      token: readCookie(request, staffCookie),
+      token: response.locals.sessionToken,
       currentPassword,
       newPassword,
     });
+    if (change.result === 'limited') {
+      throw new HttpError(429, 'too-many-attempts', `Too many wrong passwords. Wait ${lockoutMinutes} minutes and try again.`);
+    }
     if (change.result === 'invalid') throw new HttpError(400, 'invalid-input', 'Check the highlighted fields.', change.problems);
     response.status(204).end();
   });

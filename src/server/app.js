@@ -1,7 +1,7 @@
 import express from 'express';
 import { errorHandler, HttpError } from './http/errors.js';
 import { originCheck } from './http/origin-check.js';
-import { areaAccess, signedInStaff, superAdminOnly } from './http/staff-access.js';
+import { areaPermission, signedInStaff, superAdminOnly } from './http/admin-guards.js';
 import { settingsRoutes } from './routes/settings.js';
 import { staffAuthRoutes } from './routes/staff-auth.js';
 import { staffMemberRoutes } from './routes/staff-members.js';
@@ -26,10 +26,10 @@ export function createApp({ database, config }) {
 
   const staffAuth = createStaffAuth(database);
   const signedIn = signedInStaff(staffAuth);
-  app.use('/api/admin/auth', staffAuthRoutes({ staffAuth, secureCookies: config.appOrigin.startsWith('https:') }));
+  app.use('/api/admin/auth', staffAuthRoutes({ staffAuth, signedIn, secureCookies: config.appOrigin.startsWith('https:') }));
   app.use('/api/admin/settings', signedIn, settingsRoutes({ staffAuth }));
   app.use('/api/admin/staff', signedIn, superAdminOnly, staffMemberRoutes({ staffMembers: createStaffMembers(database) }));
-  for (const area of areas) app.use(`/api/admin/${area}`, signedIn, areaAccess(area));
+  for (const area of areas) app.use(`/api/admin/${area}`, signedIn, areaPermission(area));
   app.use('/api', () => {
     throw new HttpError(404, 'not-found', 'There is nothing at this address.');
   });

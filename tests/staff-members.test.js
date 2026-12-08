@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { startApp } from './harness.js';
-
-const priya = { name: 'Priya Shah', email: 'priya@shobhitgreenenergy.com', password: 'priya initial passphrase' };
+import { priya, startApp, superAdminLogin } from './harness.js';
 
 test('the Super Admin creates a Staff member who can log in and starts with no Permissions', async () => {
   const app = await startApp();
@@ -19,45 +17,49 @@ test('the Super Admin creates a Staff member who can log in and starts with no P
   assert.deepEqual(staff.permissions, {});
 });
 
-test('only the Super Admin can create Staff members', async () => {
+test('only the Super Admin can manage Staff members', async () => {
   const app = await startApp();
-  const superAdmin = await app.signedInSuperAdmin();
-  await superAdmin.post('/api/admin/staff', priya);
-  const staff = app.newClient();
-  await staff.logIn(priya);
+  const { superAdmin, staff, id } = await app.withStaffMember();
   const ravi = { name: 'Ravi', email: 'ravi@example.com', password: 'ravi initial passphrase' };
+  /** @type {{ method: string, path: string, body?: unknown }[]} */
+  const attempts = [
+    { method: 'GET', path: '/api/admin/staff' },
+    { method: 'POST', path: '/api/admin/staff', body: ravi },
+    { method: 'PUT', path: `/api/admin/staff/${id}/permissions`, body: { permissions: { products: 'edit' } } },
+    { method: 'POST', path: `/api/admin/staff/${id}/deactivate` },
+    { method: 'POST', path: `/api/admin/staff/${id}/reactivate` },
+    { method: 'POST', path: `/api/admin/staff/${id}/password`, body: { password: 'a password priya chose herself' } },
+  ];
 
-  const byStaff = await staff.post('/api/admin/staff', ravi);
-  const byNobody = await app.newClient().post('/api/admin/staff', ravi);
-
-  assert.equal(byStaff.status, 403);
-  assert.equal(byStaff.body.error.code, 'super-admin-only');
-  assert.equal(byNobody.status, 401);
+  for (const { method, path, body } of attempts) {
+    const byStaff = await staff.request(method, path, { body });
+    const byNobody = await app.newClient().request(method, path, { body });
+    assert.equal(byStaff.status, 403, `${method} ${path}`);
+    assert.equal(byStaff.body.error.code, 'super-admin-only');
+    assert.equal(byNobody.status, 401, `${method} ${path}`);
+  }
   assert.equal((await app.newClient().post('/api/admin/auth/login', ravi)).status, 401);
+  const list = await superAdmin.get('/api/admin/staff');
+  assert.deepEqual(list.body.staff.find((member) => member.id === id).permissions, {});
 });
 
-async function withStaffMember() {
-  const app = await startApp();
-  const superAdmin = await app.signedInSuperAdmin();
-  const { body } = await superAdmin.post('/api/admin/staff', priya);
-  const staff = app.newClient();
-  await staff.logIn(priya);
-  return { app, superAdmin, staff, id: body.staff.id };
-}
-
 test('deactivating a Staff member ends their sessions at once and blocks login', async () => {
-  const { app, superAdmin, staff, id } = await withStaffMember();
+  const app = await startApp();
+  const { superAdmin, staff, id } = await app.withStaffMember();
+  await superAdmin.put(`/api/admin/staff/${id}/permissions`, { permissions: { products: 'edit' } });
 
   const deactivated = await superAdmin.post(`/api/admin/staff/${id}/deactivate`);
 
   assert.equal(deactivated.status, 200);
   assert.equal(deactivated.body.staff.deactivated, true);
   assert.equal((await staff.get('/api/admin/auth/me')).status, 401);
+  assert.equal((await staff.get('/api/admin/products')).status, 401);
   assert.equal((await app.newClient().post('/api/admin/auth/login', priya)).status, 401);
 });
 
 test('reactivating a Staff member restores login and their Permissions, but not their old sessions', async () => {
-  const { app, superAdmin, staff, id } = await withStaffMember();
+  const app = await startApp();
+  const { superAdmin, staff, id } = await app.withStaffMember();
   await superAdmin.put(`/api/admin/staff/${id}/permissions`, { permissions: { faqs: 'edit' } });
   await superAdmin.post(`/api/admin/staff/${id}/deactivate`);
 
@@ -71,7 +73,8 @@ test('reactivating a Staff member restores login and their Permissions, but not 
 });
 
 test('resetting a Staff member\'s password ends their sessions and only the new password works', async () => {
-  const { app, superAdmin, staff, id } = await withStaffMember();
+  const app = await startApp();
+  const { superAdmin, staff, id } = await app.withStaffMember();
   const newPassword = 'priya replacement passphrase';
 
   const reset = await superAdmin.post(`/api/admin/staff/${id}/password`, { password: newPassword });
@@ -83,7 +86,8 @@ test('resetting a Staff member\'s password ends their sessions and only the new 
 });
 
 test('a reset password must meet the same rules as any other', async () => {
-  const { superAdmin, id } = await withStaffMember();
+  const app = await startApp();
+  const { superAdmin, id } = await app.withStaffMember();
 
   const reset = await superAdmin.post(`/api/admin/staff/${id}/password`, { password: 'short' });
 
@@ -92,14 +96,15 @@ test('a reset password must meet the same rules as any other', async () => {
 });
 
 test('the Super Admin lists every Staff member, including Deactivated ones', async () => {
-  const { superAdmin, id } = await withStaffMember();
+  const app = await startApp();
+  const { superAdmin, id } = await app.withStaffMember();
   await superAdmin.post(`/api/admin/staff/${id}/deactivate`);
 
   const list = await superAdmin.get('/api/admin/staff');
 
   assert.equal(list.status, 200);
   assert.deepEqual(list.body.staff.map((member) => [member.email, member.deactivated]), [
-    ['superadmin@shobhitgreenenergy.com', false],
+    [superAdminLogin.email, false],
     [priya.email, true],
   ]);
   assert.ok(list.body.staff.every((member) => !('passwordHash' in member)));
@@ -130,7 +135,8 @@ test('changing a Staff member who does not exist is refused', async () => {
 });
 
 test('a duplicate email or missing name is refused with field messages', async () => {
-  const { superAdmin } = await withStaffMember();
+  const app = await startApp();
+  const { superAdmin } = await app.withStaffMember();
 
   const duplicate = await superAdmin.post('/api/admin/staff', { ...priya, email: 'PRIYA@shobhitgreenenergy.com' });
   const nameless = await superAdmin.post('/api/admin/staff', { email: 'new@example.com', password: priya.password });

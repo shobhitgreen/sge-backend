@@ -1,17 +1,19 @@
-import { staffCookie } from '../routes/staff-auth.js';
 import { hasPermission } from '../staff/permissions.js';
-import { readCookie } from './cookies.js';
+import { readCookie, staffCookie } from './cookies.js';
 import { HttpError } from './errors.js';
 
 /**
- * Refuses requests without a valid Staff session; otherwise puts the Staff member in `response.locals.staff`.
+ * Refuses requests without a valid Staff session; otherwise puts the Staff member in `response.locals.staff`
+ * and their session token in `response.locals.sessionToken`.
  * @param {import('../staff/staff-auth.js').StaffAuth} staffAuth
  * @returns {import('express').RequestHandler}
  */
 export const signedInStaff = (staffAuth) => async (request, response, next) => {
-  const staff = await staffAuth.staffForSession(readCookie(request, staffCookie));
+  const token = readCookie(request, staffCookie);
+  const staff = await staffAuth.staffForSession(token);
   if (!staff) throw new HttpError(401, 'not-signed-in', 'Log in to continue.');
   response.locals.staff = staff;
+  response.locals.sessionToken = token;
   next();
 };
 
@@ -23,7 +25,7 @@ const readMethods = new Set(['GET', 'HEAD']);
  * @param {import('../staff/permissions.js').Area} area
  * @returns {import('express').RequestHandler}
  */
-export const areaAccess = (area) => (request, response, next) => {
+export const areaPermission = (area) => (request, response, next) => {
   const level = readMethods.has(request.method) ? 'view' : 'edit';
   if (!hasPermission(response.locals.staff, area, level)) {
     throw new HttpError(403, 'no-permission', `You don't have Permission to ${level} this area.`);

@@ -7,7 +7,7 @@ export const staff = pgTable('staff', {
   name: text('name').notNull(),
   passwordHash: text('password_hash').notNull(),
   isSuperAdmin: boolean('is_super_admin').notNull().default(false),
-  /** Area to 'view' or 'edit'; an area that is missing means no access. Unused for the Super Admin. */
+  /** Area to 'view' or 'edit'; an area that is missing has no Permission. Unused for the Super Admin. */
   permissions: jsonb('permissions').notNull().default({}),
   deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

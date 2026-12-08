@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import { startApp } from './harness.js';
 
 const areas = ['products', 'orders', 'customers', 'blog', 'projects', 'gallery', 'team', 'faqs', 'seo', 'enquiries'];
-const priya = { name: 'Priya Shah', email: 'priya@shobhitgreenenergy.com', password: 'priya initial passphrase' };
 
 // No area has screens yet, so an allowed request falls through to the API's 404 while a refused one stops at 403.
 const allowed = { status: 404 };
@@ -11,14 +10,7 @@ const refused = { status: 403, code: 'no-permission' };
 /** @param {{ status: number, body: any }} response */
 const outcome = (response) => (response.status === 403 ? { status: 403, code: response.body.error.code } : { status: response.status });
 
-async function withStaffMember() {
-  const app = await startApp();
-  const superAdmin = await app.signedInSuperAdmin();
-  const { body } = await superAdmin.post('/api/admin/staff', priya);
-  const staff = app.newClient();
-  await staff.logIn(priya);
-  return { superAdmin, staff, id: body.staff.id };
-}
+const withStaffMember = async () => (await startApp()).withStaffMember();
 
 test('a Staff member without Permissions is refused in every area', async () => {
   const { staff } = await withStaffMember();
@@ -38,7 +30,9 @@ test('view rights to an area allow reading it but not changing it, and leave oth
   assert.deepEqual(granted.body.staff.permissions, { products: 'view' });
   assert.deepEqual((await staff.get('/api/admin/auth/me')).body.staff.permissions, { products: 'view' });
   assert.deepEqual(outcome(await staff.get('/api/admin/products')), allowed);
-  assert.deepEqual(outcome(await staff.post('/api/admin/products', {})), refused);
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    assert.deepEqual(outcome(await staff.request(method, '/api/admin/products/1', { body: {} })), refused, method);
+  }
   assert.deepEqual(outcome(await staff.get('/api/admin/orders')), refused);
 });
 

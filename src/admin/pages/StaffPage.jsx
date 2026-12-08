@@ -109,11 +109,11 @@ function MemberControls({ member, onChange }) {
   const [pending, setPending] = useState(false);
   const [resetting, setResetting] = useState(false);
 
-  async function run(path, body, success) {
+  async function change(method, action, body, success) {
     setPending(true);
     setMessage({});
     try {
-      const { staff } = await api(`/admin/staff/${member.id}/${path}`, { method: path === 'permissions' ? 'PUT' : 'POST', body });
+      const { staff } = await api(`/admin/staff/${member.id}/${action}`, { method, body });
       onChange(staff);
       setMessage({ success });
       return true;
@@ -130,12 +130,12 @@ function MemberControls({ member, onChange }) {
       <PermissionsEditor
         member={member}
         pending={pending}
-        onSave={(permissions) => run('permissions', { permissions }, 'Permissions saved.')}
+        onSave={(permissions) => change('PUT', 'permissions', { permissions }, 'Permissions saved.')}
       />
       <div className="flex flex-wrap gap-3">
         {member.deactivated
-          ? <Button variant="outline" size="sm" disabled={pending} onClick={() => run('reactivate', undefined, `${member.name} can log in again.`)}>Reactivate</Button>
-          : <Button variant="outline" size="sm" disabled={pending} onClick={() => run('deactivate', undefined, `${member.name} has been signed out and can no longer log in.`)}>Deactivate</Button>}
+          ? <Button variant="outline" size="sm" disabled={pending} onClick={() => change('POST', 'reactivate', undefined, `${member.name} can log in again.`)}>Reactivate</Button>
+          : <Button variant="outline" size="sm" disabled={pending} onClick={() => change('POST', 'deactivate', undefined, `${member.name} has been signed out and can no longer log in.`)}>Deactivate</Button>}
         {!resetting && <Button variant="ghost" size="sm" onClick={() => setResetting(true)}><KeyRound className="size-4" aria-hidden="true" />Reset password</Button>}
       </div>
       {resetting && (
@@ -144,7 +144,7 @@ function MemberControls({ member, onChange }) {
           error={message.errors?.password}
           onCancel={() => setResetting(false)}
           onReset={async (password) => {
-            if (await run('password', { password }, `New password set. ${member.name} has been signed out everywhere.`)) setResetting(false);
+            if (await change('POST', 'password', { password }, `New password set. ${member.name} has been signed out everywhere.`)) setResetting(false);
           }}
         />
       )}
@@ -189,7 +189,7 @@ function PermissionSelect({ label, value, onChange }) {
         onChange={(event) => onChange(event.target.value)}
         className="min-h-9 rounded-lg border border-border bg-card px-2.5 text-sm outline-none focus:border-forest focus:ring-2 focus:ring-amber/40"
       >
-        <option value="">No access</option>
+        <option value="">No Permission</option>
         <option value="view">View</option>
         <option value="edit">Edit</option>
       </select>

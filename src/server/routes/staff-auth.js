@@ -1,14 +1,12 @@
 import { Router } from 'express';
 import { lockoutMinutes, sessionMaxAgeSeconds } from '../staff/staff-auth.js';
-import { readCookie } from '../http/cookies.js';
+import { readCookie, staffCookie } from '../http/cookies.js';
 import { HttpError } from '../http/errors.js';
 
-export const staffCookie = 'sge_staff';
-
 /**
- * @param {{ staffAuth: import('../staff/staff-auth.js').StaffAuth, secureCookies: boolean }} dependencies
+ * @param {{ staffAuth: import('../staff/staff-auth.js').StaffAuth, signedIn: import('express').RequestHandler, secureCookies: boolean }} dependencies
  */
-export function staffAuthRoutes({ staffAuth, secureCookies }) {
+export function staffAuthRoutes({ staffAuth, signedIn, secureCookies }) {
   const router = Router();
   const cookieOptions = { httpOnly: true, sameSite: /** @type {const} */ ('strict'), secure: secureCookies, path: '/' };
 
@@ -35,10 +33,8 @@ export function staffAuthRoutes({ staffAuth, secureCookies }) {
     response.status(204).end();
   });
 
-  router.get('/me', async (request, response) => {
-    const staff = await staffAuth.staffForSession(readCookie(request, staffCookie));
-    if (!staff) throw new HttpError(401, 'not-signed-in', 'Log in to continue.');
-    response.json({ staff });
+  router.get('/me', signedIn, (request, response) => {
+    response.json({ staff: response.locals.staff });
   });
 
   return router;

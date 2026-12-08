@@ -1,3 +1,6 @@
+/** Holds a Staff member's admin panel session token. */
+export const staffCookie = 'sge_staff';
+
 /**
  * @param {import('express').Request} request
  * @param {string} name

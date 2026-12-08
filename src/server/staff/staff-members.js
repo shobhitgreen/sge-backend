@@ -30,12 +30,13 @@ function permissionsProblem(input) {
  */
 export function createStaffMembers({ db }) {
   /**
+   * Changes any Staff member except the Super Admin.
    * @param {string} id
    * @param {Partial<typeof staff.$inferInsert>} values
    * @param {{ endSessions?: boolean }} [options]
    * @returns {Promise<Outcome>}
    */
-  async function update(id, values, { endSessions = false } = {}) {
+  async function updateStaffMember(id, values, { endSessions = false } = {}) {
     if (!uuidPattern.test(id)) return { result: 'not-found' };
     const [row] = await db.select({ isSuperAdmin: staff.isSuperAdmin }).from(staff).where(eq(staff.id, id)).limit(1);
     if (!row) return { result: 'not-found' };
@@ -45,6 +46,7 @@ export function createStaffMembers({ db }) {
         .set({ ...values, updatedAt: new Date() })
         .where(and(eq(staff.id, id), eq(staff.isSuperAdmin, false)))
         .returning();
+      if (!updated) return /** @type {Outcome} */ ({ result: 'not-found' });
       if (endSessions) await revokeSessions(tx, eq(staffSessions.staffId, id));
       return /** @type {Outcome} */ ({ result: 'done', staff: toStaffMember(updated) });
     });
@@ -86,21 +88,21 @@ export function createStaffMembers({ db }) {
     },
 
     /**
-     * Replaces all of a Staff member's Permissions; areas left out get no access.
+     * Replaces all of a Staff member's Permissions; areas left out get no Permission.
      * @param {string} id
      * @param {unknown} permissions
      */
     async setPermissions(id, permissions) {
       const problem = permissionsProblem(permissions);
       if (problem) return /** @type {Outcome} */ ({ result: 'invalid', problems: { permissions: problem } });
-      return update(id, { permissions });
+      return updateStaffMember(id, { permissions });
     },
 
     /** Blocks login and ends every session at once; Permissions are kept for a later reactivation. @param {string} id */
-    deactivate: (id) => update(id, { deactivatedAt: new Date() }, { endSessions: true }),
+    deactivate: (id) => updateStaffMember(id, { deactivatedAt: new Date() }, { endSessions: true }),
 
     /** @param {string} id */
-    reactivate: (id) => update(id, { deactivatedAt: null }),
+    reactivate: (id) => updateStaffMember(id, { deactivatedAt: null }),
 
     /**
      * Sets a new password chosen by the Super Admin and ends the Staff member's sessions.
@@ -110,7 +112,7 @@ export function createStaffMembers({ db }) {
     async resetPassword(id, password) {
       const problem = passwordProblem(password);
       if (problem) return /** @type {Outcome} */ ({ result: 'invalid', problems: { password: problem } });
-      return update(id, { passwordHash: await hashPassword(/** @type {string} */ (password)) }, { endSessions: true });
+      return updateStaffMember(id, { passwordHash: await hashPassword(/** @type {string} */ (password)) }, { endSessions: true });
     },
   };
 }

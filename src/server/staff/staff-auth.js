@@ -26,6 +26,8 @@ export function createStaffAuth({ db }) {
   // address cannot spray guesses across many emails.
   const accountAttempts = createAttemptLimiter({ maxFailures: 5, windowMs });
   const addressAttempts = createAttemptLimiter({ maxFailures: 20, windowMs });
+  // Per Staff member, so a stolen session cannot be used to guess the current password.
+  const passwordChangeAttempts = createAttemptLimiter({ maxFailures: 5, windowMs });
 
   return {
     /** @param {{ email: unknown, password: unknown }} input */
@@ -115,12 +117,17 @@ export function createStaffAuth({ db }) {
     /**
      * A Staff member's own password change in Settings. Ends their other sessions and keeps this one.
      * @param {{ staffId: string, token: string, currentPassword: unknown, newPassword: unknown }} change
-     * @returns {Promise<{ result: 'changed' } | { result: 'invalid', problems: Record<string, string> }>}
+     * @returns {Promise<{ result: 'changed' | 'limited' } | { result: 'invalid', problems: Record<string, string> }>}
      */
     async changePassword({ staffId, token, currentPassword, newPassword }) {
+      if (passwordChangeAttempts.isBlocked(staffId)) return { result: 'limited' };
       const [row] = await db.select({ passwordHash: staff.passwordHash }).from(staff).where(eq(staff.id, staffId)).limit(1);
       const matches = typeof currentPassword === 'string' && await verifyPassword(currentPassword, row?.passwordHash ?? decoyHash);
-      if (!row || !matches) return { result: 'invalid', problems: { currentPassword: 'Your current password is incorrect.' } };
+      if (!row || !matches) {
+        passwordChangeAttempts.recordFailure(staffId);
+        return { result: 'invalid', problems: { currentPassword: 'Your current password is incorrect.' } };
+      }
+      passwordChangeAttempts.clear(staffId);
       const problem = passwordProblem(newPassword);
       if (problem) return { result: 'invalid', problems: { newPassword: problem } };
       const passwordHash = await hashPassword(/** @type {string} */ (newPassword));
