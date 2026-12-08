@@ -50,6 +50,15 @@ const publishable = () => ({
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * Every content import key ever loaded. The import skips keys listed here, so items Staff members removed after an
+ * import stay removed when it runs again.
+ */
+export const importedContent = pgTable('imported_content', {
+  key: text('key').primaryKey(),
+  importedAt: timestamp('imported_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const teamMembers = pgTable('team_members', publishable(), (table) => [
   uniqueIndex('team_members_import_key_unique').on(table.importKey),
   index('team_members_position_index').on(table.position),

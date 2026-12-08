@@ -1,5 +1,6 @@
 import { faqs } from '../db/schema.js';
 import { createPublishableCollection } from '../publishing/collection.js';
+import { textProblem } from '../validation.js';
 import { faqPlaces, maxAnswerLength, maxQuestionLength } from './limits.js';
 
 /**
@@ -11,18 +12,6 @@ import { faqPlaces, maxAnswerLength, maxQuestionLength } from './limits.js';
 
 /** @param {unknown} place @returns {place is FaqPlace} */
 export const isFaqPlace = (place) => typeof place === 'string' && Object.hasOwn(faqPlaces, place);
-
-/**
- * @param {unknown} value
- * @param {string} missing
- * @param {number} maxLength
- */
-function textProblem(value, missing, maxLength) {
-  const text = typeof value === 'string' ? value.trim() : '';
-  if (!text) return missing;
-  if (text.length > maxLength) return `Use at most ${maxLength} characters.`;
-  return null;
-}
 
 /** @param {any} input @returns {Promise<{ value: FaqContent } | { problems: Record<string, string> }>} */
 async function clean(input) {

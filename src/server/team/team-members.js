@@ -1,5 +1,6 @@
 import { teamMembers } from '../db/schema.js';
 import { createPublishableCollection } from '../publishing/collection.js';
+import { textProblem } from '../validation.js';
 import { maxNameLength, maxRoleLength } from './limits.js';
 
 /** The website pages that show Team Members, refreshed whenever what they show changes. */
@@ -17,18 +18,6 @@ const pagesShowingTeamMembers = ['/about'];
  * }} TeamMember
  * @typedef {{ id: string } & TeamMemberDetails} PublicTeamMember
  */
-
-/**
- * @param {unknown} value
- * @param {string} missing
- * @param {number} maxLength
- */
-function textProblem(value, missing, maxLength) {
-  const text = typeof value === 'string' ? value.trim() : '';
-  if (!text) return missing;
-  if (text.length > maxLength) return `Use at most ${maxLength} characters.`;
-  return null;
-}
 
 /**
  * The people shown on the About page, each saved as a Draft until a Staff member publishes them.

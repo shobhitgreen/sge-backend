@@ -2,7 +2,7 @@
 export const maxQuestionLength = 300;
 export const maxAnswerLength = 5000;
 
-/** The places FAQs are shown, with the website page that shows each. Project FAQs join when Projects are built. */
+/** The places FAQs are shown, with the website page that shows each. */
 export const faqPlaces = {
   products: { label: 'Products', page: '/products' },
   general: { label: 'General', page: '/faq' },

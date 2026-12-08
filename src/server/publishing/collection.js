@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { and, asc, eq, isNotNull, max, sql } from 'drizzle-orm';
 import { isUuid } from '../db/ids.js';
+import { importedContent } from '../db/schema.js';
 
 /**
  * `draft` when nothing is live, `published` when the live copy matches the working copy, and `changed` when
@@ -33,13 +34,13 @@ import { isUuid } from '../db/ids.js';
  */
 export function createPublishableCollection({ db, table, clean, pagesShowingIt, website, within }) {
   const ordered = [asc(table.position), asc(table.createdAt)];
-  const inList = within ? eq(table[within.key], within.value) : undefined;
-  const listValues = within ? { [within.key]: within.value } : {};
+  const withinFilter = within ? eq(table[within.key], within.value) : undefined;
+  const withinValues = within ? { [within.key]: within.value } : {};
   /** @param {string} id */
-  const thisItem = (id) => and(eq(table.id, id), inList);
+  const thisItem = (id) => and(eq(table.id, id), withinFilter);
   /** @returns {Promise<number>} */
   async function nextPosition() {
-    const [{ last }] = await db.select({ last: max(table.position) }).from(table).where(inList);
+    const [{ last }] = await db.select({ last: max(table.position) }).from(table).where(withinFilter);
     return (last ?? -1) + 1;
   }
 
@@ -68,33 +69,41 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
     },
 
     /** @returns {Promise<Row[]>} */
-    list: () => db.select().from(table).where(inList).orderBy(...ordered),
+    list: () => db.select().from(table).where(withinFilter).orderBy(...ordered),
 
     /** @returns {Promise<Row[]>} */
-    listPublished: () => db.select().from(table).where(and(isNotNull(table.published), inList)).orderBy(...ordered),
+    listPublished: () => db.select().from(table).where(and(isNotNull(table.published), withinFilter)).orderBy(...ordered),
 
     /** @returns {Promise<Outcome>} */
     async create(input) {
       const cleaned = await clean(input);
       if ('problems' in cleaned) return { result: 'invalid', problems: cleaned.problems };
-      const [row] = await db.insert(table).values({ ...listValues, draft: cleaned.value, position: await nextPosition() }).returning();
+      const [row] = await db.insert(table).values({ ...withinValues, draft: cleaned.value, position: await nextPosition() }).returning();
       return { result: 'done', row };
     },
 
     /**
-     * Adds an already-published item from the content import, at the end. An item imported before is left as it
-     * is, so running the import again never duplicates items or undoes Staff members' edits.
+     * Adds an already-published item from the content import, at the end. A key imported before is skipped, even
+     * if Staff members have since edited or removed the item, so running the import again never undoes their work.
      * @param {string} importKey
      * @returns {Promise<{ result: 'added' | 'kept' } | { result: 'invalid', problems: Record<string, string> }>}
      */
     async importPublished(importKey, input) {
       const cleaned = await clean(input);
       if ('problems' in cleaned) return { result: 'invalid', problems: cleaned.problems };
-      const added = await db.insert(table)
-        .values({ ...listValues, draft: cleaned.value, published: cleaned.value, publishedAt: new Date(), position: await nextPosition(), importKey })
-        .onConflictDoNothing({ target: table.importKey })
-        .returning({ id: table.id });
-      return { result: added.length ? 'added' : 'kept' };
+      return db.transaction(async (tx) => {
+        const firstTime = await tx.insert(importedContent).values({ key: importKey }).onConflictDoNothing().returning();
+        if (!firstTime.length) return { result: 'kept' };
+        await tx.insert(table).values({
+          ...withinValues,
+          draft: cleaned.value,
+          published: cleaned.value,
+          publishedAt: new Date(),
+          position: await nextPosition(),
+          importKey,
+        });
+        return { result: 'added' };
+      });
     },
 
     /** @param {string} id @returns {Promise<Outcome>} */
@@ -135,7 +144,7 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
      * @returns {Promise<{ result: 'done', website: import('./website.js').WebsiteRefresh } | { result: 'invalid', problems: Record<string, string> }>}
      */
     async reorder(ids) {
-      const existing = await db.select({ id: table.id }).from(table).where(inList);
+      const existing = await db.select({ id: table.id }).from(table).where(withinFilter);
       const sameItems = Array.isArray(ids)
         && ids.length === existing.length
         && new Set(ids).size === ids.length

@@ -37,6 +37,21 @@ test('the content import publishes the existing Products FAQs in order, and Gene
   assert.deepEqual((await app.client.get('/api/public/faqs/general')).body.faqs, []);
 });
 
+test('running the content import again does not bring back items Staff members removed', async () => {
+  const app = await startApp();
+  const superAdmin = await app.signedInSuperAdmin();
+  await app.importContent();
+  const [firstFaq] = (await superAdmin.get('/api/admin/faqs/products')).body.faqs;
+  const [firstMember] = (await superAdmin.get('/api/admin/team')).body.teamMembers;
+  await superAdmin.delete(`/api/admin/faqs/products/${firstFaq.id}`);
+  await superAdmin.delete(`/api/admin/team/${firstMember.id}`);
+
+  await app.importContent();
+
+  assert.equal((await superAdmin.get('/api/admin/faqs/products')).body.faqs.length, 7);
+  assert.equal((await superAdmin.get('/api/admin/team')).body.teamMembers.length, 5);
+});
+
 test('running the content import again adds nothing and keeps Staff members’ edits', async () => {
   const app = await startApp();
   const superAdmin = await app.signedInSuperAdmin();

@@ -53,6 +53,10 @@ test('each FAQ belongs to one place, and each place keeps its own order', async 
   assert.equal((await superAdmin.post(`/api/admin/faqs/products/${visitId}/unpublish`)).status, 404,
     'an FAQ from another place cannot be changed here');
   assert.deepEqual(await publicQuestions(app.client, 'general'), [visit.question]);
+
+  await publishedFaq(superAdmin, 'general', biogas);
+  assert.deepEqual(await publicQuestions(app.client, 'general'), [visit.question, biogas.question],
+    'a new FAQ goes last in its own place, whatever the other places hold');
 });
 
 test('editing a published FAQ changes only the Draft; unpublishing and deleting take it off the website', async () => {
@@ -100,6 +104,9 @@ test('FAQs need the FAQs Permission: view to see them, edit to change them', asy
   assert.equal((await staff.post('/api/admin/faqs/products', digestate)).status, 403);
   assert.equal((await staff.put(`/api/admin/faqs/products/${faqId}`, digestate)).status, 403);
   assert.equal((await staff.delete(`/api/admin/faqs/products/${faqId}`)).status, 403);
+  assert.equal((await staff.post(`/api/admin/faqs/products/${faqId}/unpublish`)).status, 403);
+  assert.equal((await staff.post(`/api/admin/faqs/products/${faqId}/publish`)).status, 403);
+  assert.equal((await staff.put('/api/admin/faqs/products/order', { ids: [faqId] })).status, 403);
 
   await superAdmin.put(`/api/admin/staff/${id}/permissions`, { permissions: { faqs: 'edit' } });
 
