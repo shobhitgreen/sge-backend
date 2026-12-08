@@ -5,8 +5,8 @@ import { Field } from '@/components/ui/field.jsx';
 import { FormAlert } from '@/components/ui/form-alert.jsx';
 import { api } from '@/lib/api';
 import { formErrors } from '@/lib/form-errors';
+import { maxAltLength, maxUploadMegabytes as maxMegabytes } from '../../../server/images/limits.js';
 
-const maxMegabytes = 10;
 const acceptedTypes = ['image/jpeg', 'image/png', 'image/webp'];
 
 /** Uploads one image with its alt text; the server converts it to WebP sizes and calls back with the stored image. */
@@ -19,7 +19,6 @@ export function ImageUploader({ onUploaded }) {
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const file = /** @type {File} */ (form.get('file'));
-    if (file?.size && !acceptedTypes.includes(file.type)) return setErrors({ file: 'Upload a JPEG, PNG or WebP image.' });
     if (file?.size > maxMegabytes * 1024 * 1024) return setErrors({ file: `Choose an image of ${maxMegabytes} MB or less.` });
     setPending(true);
     setErrors({});
@@ -46,7 +45,7 @@ export function ImageUploader({ onUploaded }) {
         error={errors.file}
         className="py-2 file:mr-3 file:rounded-full file:border-0 file:bg-sage file:px-3 file:py-1 file:text-sm file:font-semibold"
       />
-      <Field label="Alt text" name="alt" maxLength={300} required error={errors.alt} placeholder="What the image shows, for people who can't see it" />
+      <Field label="Alt text" name="alt" maxLength={maxAltLength} required error={errors.alt} placeholder="What the image shows, for people who can't see it" />
       <FormAlert>{errors.form}</FormAlert>
       <Button type="submit" variant="forest" disabled={pending}>
         <Upload className="size-4" aria-hidden="true" />{pending ? 'Uploading…' : 'Upload'}

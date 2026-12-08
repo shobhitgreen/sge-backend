@@ -1,10 +1,14 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 
 /**
  * Where image files live. Keys look like `images/<id>/medium.webp`; files never change once saved.
- * @typedef {{ save(key: string, body: Buffer, contentType: string): Promise<void>, publicUrl(key: string): string }} ImageStorage
+ * @typedef {{
+ *   save(key: string, body: Buffer, contentType: string): Promise<void>,
+ *   remove(key: string): Promise<void>,
+ *   publicUrl(key: string): string,
+ * }} ImageStorage
  */
 
 /** @param {string} base @param {string} key */
@@ -12,7 +16,7 @@ const joinUrl = (base, key) => `${base.replace(/\/+$/, '')}/${key}`;
 
 /**
  * Files in a folder on this server, served by the app under `/uploads`. For development, tests and single-server hosting.
- * @param {{ directory: string, publicUrl: string }} options
+ * @param {Extract<import('../config.js').ImageConfig, { storage: 'local' }>} options
  * @returns {ImageStorage}
  */
 export function localFolderStorage({ directory, publicUrl }) {
@@ -22,13 +26,16 @@ export function localFolderStorage({ directory, publicUrl }) {
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, body);
     },
+    async remove(key) {
+      await rm(join(directory, key), { force: true });
+    },
     publicUrl: (key) => joinUrl(publicUrl, key),
   };
 }
 
 /**
  * Any S3-compatible bucket: AWS S3, Cloudflare R2, Backblaze B2, MinIO and similar.
- * @param {{ bucket: string, region: string, endpoint?: string, accessKeyId: string, secretAccessKey: string, publicUrl: string }} options
+ * @param {Extract<import('../config.js').ImageConfig, { storage: 's3' }>} options
  * @returns {ImageStorage}
  */
 export function s3Storage({ bucket, region, endpoint, accessKeyId, secretAccessKey, publicUrl }) {
@@ -42,6 +49,9 @@ export function s3Storage({ bucket, region, endpoint, accessKeyId, secretAccessK
         ContentType: contentType,
         CacheControl: 'public, max-age=31536000, immutable',
       }));
+    },
+    async remove(key) {
+      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
     },
     publicUrl: (key) => joinUrl(publicUrl, key),
   };

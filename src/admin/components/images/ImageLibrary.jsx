@@ -5,6 +5,7 @@ import { FormAlert } from '@/components/ui/form-alert.jsx';
 import { api } from '@/lib/api';
 import { formErrors } from '@/lib/form-errors';
 import { cn } from '@/lib/utils';
+import { maxAltLength } from '../../../server/images/limits.js';
 import { ImageUploader } from './ImageUploader.jsx';
 
 /**
@@ -82,7 +83,7 @@ function ImageTile({ image, editable, selected, onSelect, onChange }) {
       {editing ? (
         <form className="grid gap-1.5" onSubmit={saveAlt} noValidate>
           <label className="text-xs font-semibold" htmlFor={`alt-${image.id}`}>Alt text</label>
-          <textarea id={`alt-${image.id}`} name="alt" defaultValue={image.alt} maxLength={300} rows={3} className="rounded-lg border border-border p-2 text-sm outline-none focus:border-forest focus:ring-2 focus:ring-amber/40" />
+          <textarea id={`alt-${image.id}`} name="alt" defaultValue={image.alt} maxLength={maxAltLength} rows={3} className="rounded-lg border border-border p-2 text-sm outline-none focus:border-forest focus:ring-2 focus:ring-amber/40" />
           <FormAlert>{error}</FormAlert>
           <div className="flex gap-2">
             <Button type="submit" size="sm" variant="forest" disabled={pending}><Check className="size-4" aria-hidden="true" />Save</Button>

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
 import { startApp } from './harness.js';
 
@@ -72,6 +73,56 @@ test('a file over 10 MB is refused with a clear message', async () => {
   assert.equal(rejected.status, 413);
   assert.equal(rejected.body.error.code, 'too-large');
   assert.match(rejected.body.error.message, /10 MB/);
+  assert.match(rejected.body.error.fields.file, /10 MB/);
+});
+
+test('a small file that claims a huge number of pixels is refused before it is decoded', async () => {
+  const app = await startApp();
+  const superAdmin = await app.signedInSuperAdmin();
+  const png = Buffer.from(await makeImage(10, 10));
+  png.writeUInt32BE(20000, 16);
+  png.writeUInt32BE(20000, 20);
+  png.writeUInt32BE(crc32(png.subarray(12, 29)), 29);
+
+  const rejected = await superAdmin.uploadImage({ data: png, alt: 'Decompression bomb' });
+
+  assert.equal(rejected.status, 400);
+  assert.match(rejected.body.error.fields.file, /megapixels/);
+});
+
+test('alt text is limited to 300 characters', async () => {
+  const app = await startApp();
+  const superAdmin = await app.signedInSuperAdmin();
+
+  const rejected = await superAdmin.uploadImage({ data: await makeImage(100, 100), alt: 'a'.repeat(301) });
+
+  assert.equal(rejected.status, 400);
+  assert.match(rejected.body.error.fields.alt, /300/);
+});
+
+test('a malformed upload form or a file in the wrong field is refused, not treated as a server error', async () => {
+  const app = await startApp();
+  const superAdmin = await app.signedInSuperAdmin();
+  const wrongField = new FormData();
+  wrongField.set('alt', 'Wrong field');
+  wrongField.set('picture', new Blob([new Uint8Array(await makeImage(10, 10))], { type: 'image/png' }), 'photo.png');
+
+  const malformed = await superAdmin.request('POST', '/api/admin/images', {
+    rawBody: '--x\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\n\r\nunterminated',
+    headers: { 'content-type': 'multipart/form-data; boundary=x' },
+  });
+  const misplaced = await superAdmin.request('POST', '/api/admin/images', { form: wrongField });
+
+  assert.equal(malformed.status, 400);
+  assert.equal(misplaced.status, 400);
+});
+
+test('asking for an upload that does not exist gets a plain 404', async () => {
+  const app = await startApp();
+
+  const missing = await app.client.fetchPublic('http://admin.test/uploads/images/nothing/small.webp');
+
+  assert.equal(missing.status, 404);
 });
 
 test('an image with a valid signature but damaged contents is refused', async () => {

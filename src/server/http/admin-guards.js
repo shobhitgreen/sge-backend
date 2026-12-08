@@ -19,7 +19,7 @@ export const signedInStaff = (staffAuth) => async (request, response, next) => {
 
 const readMethods = new Set(['GET', 'HEAD']);
 
-/** Reading needs view rights; anything else needs edit rights. @param {import('express').Request} request */
+/** @param {import('express').Request} request */
 const levelFor = (request) => (readMethods.has(request.method) ? 'view' : 'edit');
 
 /**

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { HttpError } from '../http/errors.js';
-import { maxUploadMegabytes } from '../images/images.js';
+import { maxUploadMegabytes } from '../images/limits.js';
 
 const tooLarge = () => new HttpError(413, 'too-large', `Images can be at most ${maxUploadMegabytes} MB.`, {
   file: `Choose an image of ${maxUploadMegabytes} MB or less.`,
@@ -13,14 +13,14 @@ const receiveUpload = multer({
 }).single('file');
 
 /**
- * Reads the multipart form into `request.file` and `request.body`, turning multer's errors into API errors.
+ * Reads the multipart form into `request.file` and `request.body`. Uploads are held in memory, so any failure
+ * here is a problem with the form the browser sent.
  * @type {import('express').RequestHandler}
  */
 const readForm = (request, response, next) => receiveUpload(request, response, (error) => {
-  if (error instanceof multer.MulterError) {
-    return next(error.code === 'LIMIT_FILE_SIZE' ? tooLarge() : new HttpError(400, 'invalid-input', 'Send one image in the "file" field.'));
-  }
-  next(error);
+  if (!error) return next();
+  if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') return next(tooLarge());
+  next(new HttpError(400, 'invalid-input', 'The upload could not be read. Send one image in the "file" field.'));
 });
 
 /**

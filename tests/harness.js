@@ -126,7 +126,7 @@ export class Client {
    */
   async request(method, path, { body, origin: requestOrigin = origin, cookie, rawBody, form, headers: extraHeaders } = {}) {
     const headers = { ...extraHeaders };
-    if (body !== undefined || rawBody !== undefined) headers['content-type'] = 'application/json';
+    if (body !== undefined || rawBody !== undefined) headers['content-type'] ??= 'application/json';
     if (requestOrigin) headers.origin = requestOrigin;
     const stored = [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; ');
     if (cookie ?? stored) headers.cookie = cookie ?? stored;

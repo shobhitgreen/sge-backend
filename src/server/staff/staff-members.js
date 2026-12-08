@@ -1,5 +1,6 @@
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { isUniqueViolation } from '../db/errors.js';
+import { isUuid } from '../db/ids.js';
 import { staff, staffSessions } from '../db/schema.js';
 import { hashPassword } from '../auth/passwords.js';
 import { cleanEmail, emailProblem, passwordProblem } from './credentials.js';
@@ -10,7 +11,6 @@ import { toStaffMember } from './staff-member.js';
 /** @typedef {import('./staff-member.js').StaffMember} StaffMember */
 /** @typedef {{ result: 'done', staff: StaffMember } | { result: 'invalid', problems: Record<string, string> } | { result: 'not-found' | 'super-admin' }} Outcome */
 
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const levels = new Set(['view', 'edit']);
 
 /** @param {unknown} input */
@@ -37,7 +37,7 @@ export function createStaffMembers({ db }) {
    * @returns {Promise<Outcome>}
    */
   async function updateStaffMember(id, values, { endSessions = false } = {}) {
-    if (!uuidPattern.test(id)) return { result: 'not-found' };
+    if (!isUuid(id)) return { result: 'not-found' };
     const [row] = await db.select({ isSuperAdmin: staff.isSuperAdmin }).from(staff).where(eq(staff.id, id)).limit(1);
     if (!row) return { result: 'not-found' };
     if (row.isSuperAdmin) return { result: 'super-admin' };

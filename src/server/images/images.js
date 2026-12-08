@@ -1,13 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
 import sharp from 'sharp';
+import { isUuid } from '../db/ids.js';
 import { images } from '../db/schema.js';
+import { maxAltLength, maxMegapixels } from './limits.js';
 
-export const maxUploadMegabytes = 10;
+/** @typedef {'small' | 'medium' | 'large'} SizeName */
 
-/** Widths of the WebP versions every upload gets; smaller originals are never enlarged. */
+/** @type {Record<SizeName, number>} */
 const sizeWidths = { small: 480, medium: 1024, large: 1920 };
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const maxPixels = maxMegapixels * 1_000_000;
+/** Each conversion holds a decoded image in memory, so only this many run at once. */
+const maxConcurrentConversions = 2;
 
 /**
  * The image type from the file's first bytes; the name and declared type can't be trusted.
@@ -21,22 +25,63 @@ function detectImageType(data) {
   return null;
 }
 
+/** @param {number} limit */
+function createQueue(limit) {
+  let running = 0;
+  const waiting = [];
+  /** @template T @param {() => Promise<T>} task @returns {Promise<T>} */
+  return async (task) => {
+    if (running >= limit) await new Promise((resolve) => waiting.push(resolve));
+    running++;
+    try {
+      return await task();
+    } finally {
+      running--;
+      waiting.shift()?.();
+    }
+  };
+}
+
+class UnreadableImage extends Error {}
+class TooManyPixels extends Error {}
+
 /**
- * Makes every WebP version, turned upright from camera orientation; throws if the file can't be decoded.
+ * Makes every WebP version, turned upright from camera orientation. The original is decoded once, into the
+ * largest version, and the smaller versions are made from that.
  * @param {Buffer} data
  */
 async function convert(data) {
-  const original = await sharp(data).metadata();
-  const sideways = (original.orientation ?? 1) >= 5;
-  const versions = {};
-  for (const [size, width] of Object.entries(sizeWidths)) {
-    const { data: webp, info } = await sharp(data)
+  let original;
+  try {
+    original = await sharp(data, { limitInputPixels: false }).metadata();
+  } catch {
+    throw new UnreadableImage();
+  }
+  if (!original.width || !original.height) throw new UnreadableImage();
+  if (original.width * original.height > maxPixels) throw new TooManyPixels();
+
+  let largest;
+  try {
+    largest = await sharp(data, { limitInputPixels: maxPixels })
       .rotate()
-      .resize({ width, withoutEnlargement: true })
+      .resize({ width: sizeWidths.large, withoutEnlargement: true })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+  } catch {
+    throw new UnreadableImage();
+  }
+
+  const { width, height, channels } = largest.info;
+  /** @type {Partial<Record<SizeName, { webp: Buffer, width: number, height: number }>>} */
+  const versions = {};
+  for (const [size, maxWidth] of Object.entries(sizeWidths)) {
+    const { data: webp, info } = await sharp(largest.data, { raw: { width, height, channels } })
+      .resize({ width: maxWidth, withoutEnlargement: true })
       .webp({ quality: 80 })
       .toBuffer({ resolveWithObject: true });
     versions[size] = { webp, width: info.width, height: info.height };
   }
+  const sideways = (original.orientation ?? 1) >= 5;
   return {
     width: sideways ? original.height : original.width,
     height: sideways ? original.width : original.height,
@@ -48,13 +93,13 @@ async function convert(data) {
 function altProblem(alt) {
   const text = typeof alt === 'string' ? alt.trim() : '';
   if (!text) return 'Describe the image for people who cannot see it.';
-  if (text.length > 300) return 'Use at most 300 characters.';
+  if (text.length > maxAltLength) return `Use at most ${maxAltLength} characters.`;
   return null;
 }
 
 /**
  * @typedef {{ key: string, width: number, height: number }} StoredSize
- * @typedef {{ id: string, alt: string, width: number, height: number, sizes: Record<string, { url: string, width: number, height: number }>, createdAt: Date }} Image
+ * @typedef {{ id: string, alt: string, width: number, height: number, sizes: Record<SizeName, { url: string, width: number, height: number }>, createdAt: Date }} Image
  * @typedef {{ result: 'done', image: Image } | { result: 'invalid', problems: Record<string, string> } | { result: 'not-found' }} Outcome
  */
 
@@ -63,14 +108,16 @@ function altProblem(alt) {
  * @param {{ database: import('../db/client.js').Database, storage: import('./storage.js').ImageStorage }} dependencies
  */
 export function createImages({ database: { db }, storage }) {
+  const conversions = createQueue(maxConcurrentConversions);
+
   /** @param {typeof images.$inferSelect} row @returns {Image} */
   const toImage = (row) => ({
     id: row.id,
     alt: row.alt,
     width: row.width,
     height: row.height,
-    sizes: Object.fromEntries(Object.entries(/** @type {Record<string, StoredSize>} */ (row.sizes))
-      .map(([size, { key, width, height }]) => [size, { url: storage.publicUrl(key), width, height }])),
+    sizes: /** @type {Image['sizes']} */ (Object.fromEntries(Object.entries(/** @type {Record<SizeName, StoredSize>} */ (row.sizes))
+      .map(([size, { key, width, height }]) => [size, { url: storage.publicUrl(key), width, height }]))),
     createdAt: row.createdAt,
   });
 
@@ -89,30 +136,42 @@ export function createImages({ database: { db }, storage }) {
 
       let converted;
       try {
-        converted = await convert(/** @type {Buffer} */ (data));
-      } catch {
-        return { result: 'invalid', problems: { file: 'This image could not be read. Try saving it again or choose another file.' } };
+        converted = await conversions(() => convert(/** @type {Buffer} */ (data)));
+      } catch (error) {
+        if (error instanceof TooManyPixels) {
+          return { result: 'invalid', problems: { file: `This image has too many pixels. Use one under ${maxMegapixels} megapixels.` } };
+        }
+        if (error instanceof UnreadableImage) {
+          return { result: 'invalid', problems: { file: 'This image could not be read. Try saving it again or choose another file.' } };
+        }
+        throw error;
       }
 
       const id = randomUUID();
-      const sizes = {};
-      for (const [size, { webp, width, height }] of Object.entries(converted.versions)) {
-        const key = `images/${id}/${size}.webp`;
-        await storage.save(key, webp, 'image/webp');
-        sizes[size] = { key, width, height };
+      const saved = [];
+      try {
+        const sizes = {};
+        for (const [size, { webp, width, height }] of Object.entries(converted.versions)) {
+          const key = `images/${id}/${size}.webp`;
+          await storage.save(key, webp, 'image/webp');
+          saved.push(key);
+          sizes[size] = { key, width, height };
+        }
+        const [row] = await db.insert(images).values({
+          id,
+          alt: /** @type {string} */ (alt).trim(),
+          width: converted.width,
+          height: converted.height,
+          sizes,
+          uploadedBy,
+        }).returning();
+        return { result: 'done', image: toImage(row) };
+      } catch (error) {
+        await Promise.allSettled(saved.map((key) => storage.remove(key)));
+        throw error;
       }
-      const [row] = await db.insert(images).values({
-        id,
-        alt: /** @type {string} */ (alt).trim(),
-        width: converted.width,
-        height: converted.height,
-        sizes,
-        uploadedBy,
-      }).returning();
-      return { result: 'done', image: toImage(row) };
     },
 
-    /** Every image, newest first, for the admin image picker. */
     async list() {
       const rows = await db.select().from(images).orderBy(desc(images.createdAt));
       return rows.map(toImage);
@@ -126,7 +185,7 @@ export function createImages({ database: { db }, storage }) {
     async changeAlt(id, alt) {
       const problem = altProblem(alt);
       if (problem) return { result: 'invalid', problems: { alt: problem } };
-      if (!uuidPattern.test(id)) return { result: 'not-found' };
+      if (!isUuid(id)) return { result: 'not-found' };
       const [row] = await db.update(images)
         .set({ alt: /** @type {string} */ (alt).trim(), updatedAt: new Date() })
         .where(eq(images.id, id))
