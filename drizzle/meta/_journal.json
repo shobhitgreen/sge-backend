@@ -22,6 +22,13 @@
       "when": 1796717278944,
       "tag": "0002_images",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796719173955,
+      "tag": "0003_team_members",
+      "breakpoints": true
     }
   ]
 }

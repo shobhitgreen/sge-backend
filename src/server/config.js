@@ -1,6 +1,7 @@
 /**
  * @typedef {{ storage: 'local', directory: string, publicUrl: string }
  *   | { storage: 's3', bucket: string, region: string, endpoint?: string, accessKeyId: string, secretAccessKey: string, publicUrl: string }} ImageConfig
+ * @typedef {{ url: string, revalidateSecret: string }} WebsiteConfig
  */
 
 /**
@@ -26,9 +27,34 @@ export function loadConfig(env) {
   if (!Number.isInteger(trustProxy) || trustProxy < 0) problems.push('TRUST_PROXY must be the number of proxies in front of the app, or 0.');
 
   const images = loadImageConfig(env, appOrigin, problems);
+  const website = loadWebsiteConfig(env, problems);
 
   if (problems.length) throw new Error(`Configuration problems:\n- ${problems.join('\n- ')}\nSee .env.example.`);
-  return { databaseUrl, appOrigin, port, trustProxy, images, production: env.NODE_ENV === 'production' };
+  return { databaseUrl, appOrigin, port, trustProxy, images, website, production: env.NODE_ENV === 'production' };
+}
+
+/** Shortest revalidation secret accepted, so it can't be guessed. */
+const minSecretLength = 32;
+
+/**
+ * The website to refresh after Publish, or null when no website is connected.
+ * @param {NodeJS.ProcessEnv} env
+ * @param {string[]} problems
+ * @returns {WebsiteConfig | null}
+ */
+function loadWebsiteConfig(env, problems) {
+  const url = env.WEBSITE_URL ?? '';
+  const revalidateSecret = env.WEBSITE_REVALIDATE_SECRET ?? '';
+  if (!url && !revalidateSecret) return null;
+  try {
+    new URL(url);
+  } catch {
+    problems.push('WEBSITE_URL must be the website address, for example http://127.0.0.1:3000.');
+  }
+  if (revalidateSecret.length < minSecretLength) {
+    problems.push(`WEBSITE_REVALIDATE_SECRET must be at least ${minSecretLength} characters and match the website's REVALIDATE_SECRET.`);
+  }
+  return { url, revalidateSecret };
 }
 
 /**

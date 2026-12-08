@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after } from 'node:test';
@@ -66,6 +67,16 @@ export async function startApp(options = {}) {
     newClient,
     /** Runs `src/cli/super-admin.js` against this test's database, typing each answer on its own line. */
     superAdmin,
+    /** Runs the content import command against this test's database and uploads folder. */
+    importContent: () => runCommand(['src/cli/import-content.js'], [], {
+      DATABASE_URL: databaseUrl,
+      APP_ORIGIN: origin,
+      IMAGE_STORAGE: 'local',
+      UPLOADS_DIR: uploadsDirectory,
+      UPLOADS_PUBLIC_URL: `${origin}/uploads`,
+      WEBSITE_URL: '',
+      WEBSITE_REVALIDATE_SECRET: '',
+    }),
     /** Creates the Super Admin with the setup command and returns a client logged in as them. */
     signedInSuperAdmin,
     /** Has the Super Admin create `priya`, then returns clients logged in as each of them. */
@@ -86,6 +97,29 @@ export async function startApp(options = {}) {
     await client.logIn(superAdminLogin);
     return client;
   }
+}
+
+/**
+ * A stand-in for the website's revalidation endpoint that records every refresh request it receives. Pass
+ * `website.config` to `startApp`.
+ * @param {{ status?: number }} [options] what the endpoint answers
+ */
+export async function startFakeWebsite({ status = 200 } = {}) {
+  const revalidateSecret = randomBytes(24).toString('hex');
+  /** @type {{ path: string, authorization: string | undefined, body: any }[]} */
+  const requests = [];
+  const server = createServer((request, response) => {
+    let text = '';
+    request.on('data', (chunk) => { text += chunk; });
+    request.on('end', () => {
+      requests.push({ path: request.url ?? '', authorization: request.headers.authorization, body: text ? JSON.parse(text) : null });
+      response.writeHead(status, { 'content-type': 'application/json' }).end('{}');
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)));
+  after(() => new Promise((resolve) => server.close(resolve)));
+  const address = /** @type {import('node:net').AddressInfo} */ (server.address());
+  return { requests, revalidateSecret, config: { url: `http://127.0.0.1:${address.port}`, revalidateSecret } };
 }
 
 export const superAdminLogin = { email: 'superadmin@shobhitgreenenergy.com', password: 'a long and unique passphrase' };
@@ -147,6 +181,7 @@ export class Client {
   }
 
   get(path, options) { return this.request('GET', path, options); }
+  delete(path, options) { return this.request('DELETE', path, options); }
   post(path, body, options) { return this.request('POST', path, { ...options, body }); }
   put(path, body, options) { return this.request('PUT', path, { ...options, body }); }
   patch(path, body, options) { return this.request('PATCH', path, { ...options, body }); }

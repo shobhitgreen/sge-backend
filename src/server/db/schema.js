@@ -26,10 +26,33 @@ export const images = pgTable('images', {
   /** Size name to `{ key, width, height }`; the key locates the WebP file in image storage. */
   sizes: jsonb('sizes').notNull(),
   uploadedBy: uuid('uploaded_by').references(() => staff.id, { onDelete: 'set null' }),
+  importKey: text('import_key'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index('images_created_at_index').on(table.createdAt),
+  uniqueIndex('images_import_key_unique').on(table.importKey),
+]);
+
+/**
+ * Columns every publishable content type shares. `draft` is the working copy Staff members edit; `published` is
+ * the copy the website shows, or null while the item is a Draft or hidden.
+ */
+const publishable = () => ({
+  id: uuid('id').primaryKey().defaultRandom(),
+  position: integer('position').notNull(),
+  draft: jsonb('draft').notNull(),
+  published: jsonb('published'),
+  publishedAt: timestamp('published_at', { withTimezone: true }),
+  /** Set for items brought in by the content import, so running it again finds them instead of adding copies. */
+  importKey: text('import_key'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const teamMembers = pgTable('team_members', publishable(), (table) => [
+  uniqueIndex('team_members_import_key_unique').on(table.importKey),
+  index('team_members_position_index').on(table.position),
 ]);
 
 export const staffSessions = pgTable('staff_sessions', {

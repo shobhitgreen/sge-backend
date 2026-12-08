@@ -4,11 +4,12 @@ import { startApp } from './harness.js';
 
 const areas = ['products', 'orders', 'customers', 'blog', 'projects', 'gallery', 'team', 'faqs', 'seo', 'enquiries'];
 
-// No area has screens yet, so an allowed request falls through to the API's 404 while a refused one stops at 403.
-const allowed = { status: 404 };
+// An allowed request gets past the guard to whatever the area answers (its data, a validation error, or a 404 for
+// areas without screens yet); a refused one stops at 403.
+const allowed = { allowed: true };
 const refused = { status: 403, code: 'no-permission' };
 /** @param {{ status: number, body: any }} response */
-const outcome = (response) => (response.status === 403 ? { status: 403, code: response.body.error.code } : { status: response.status });
+const outcome = (response) => (response.status === 403 ? { status: 403, code: response.body.error.code } : { allowed: response.status !== 401 });
 
 const withStaffMember = async () => (await startApp()).withStaffMember();
 

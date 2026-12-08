@@ -15,6 +15,7 @@
     "db:migrate": "node --env-file-if-exists=.env src/cli/migrate.js",
     "super-admin:create": "node --env-file-if-exists=.env src/cli/super-admin.js create",
     "super-admin:reset": "node --env-file-if-exists=.env src/cli/super-admin.js reset",
+    "content:import": "node --env-file-if-exists=.env src/cli/import-content.js",
     "typecheck": "tsc --noEmit -p jsconfig.json",
     "test": "node --env-file-if-exists=.env --test --test-concurrency=1 \"tests/**/*.test.js\""
   },

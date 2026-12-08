@@ -9,6 +9,7 @@ import { ImagesPage } from '@/pages/ImagesPage.jsx';
 import { LoginPage } from '@/pages/LoginPage.jsx';
 import { SettingsPage } from '@/pages/SettingsPage.jsx';
 import { StaffPage } from '@/pages/StaffPage.jsx';
+import { TeamPage } from '@/pages/TeamPage.jsx';
 
 export function App() {
   const [session, setSession] = useState({ status: 'loading' });
@@ -33,7 +34,8 @@ export function App() {
   return (
     <AdminLayout staff={staff} route={route} onSignedOut={() => setSession({ status: 'signed-out' })}>
       {route === 'dashboard' && <Dashboard staff={staff} />}
-      {area && <AreaPage key={area.id} staff={staff} area={area} />}
+      {route === 'team' && <TeamPage staff={staff} />}
+      {area && route !== 'team' && <AreaPage key={area.id} staff={staff} area={area} />}
       {route === 'images' && <ImagesPage staff={staff} />}
       {route === 'staff' && <StaffPage />}
       {route === 'settings' && <SettingsPage />}

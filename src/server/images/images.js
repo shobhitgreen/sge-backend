@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, inArray } from 'drizzle-orm';
 import sharp from 'sharp';
 import { isUuid } from '../db/ids.js';
 import { images } from '../db/schema.js';
@@ -123,10 +123,10 @@ export function createImages({ database: { db }, storage }) {
 
   return {
     /**
-     * @param {{ data: Buffer | undefined, alt: unknown, uploadedBy: string }} upload
+     * @param {{ data: Buffer | undefined, alt: unknown, uploadedBy: string | null, importKey?: string }} upload
      * @returns {Promise<Outcome>}
      */
-    async upload({ data, alt, uploadedBy }) {
+    async upload({ data, alt, uploadedBy, importKey }) {
       const problems = {};
       if (!data?.length) problems.file = 'Choose an image to upload.';
       else if (!detectImageType(data)) problems.file = 'Upload a JPEG, PNG or WebP image.';
@@ -164,6 +164,7 @@ export function createImages({ database: { db }, storage }) {
           height: converted.height,
           sizes,
           uploadedBy,
+          importKey,
         }).returning();
         return { result: 'done', image: toImage(row) };
       } catch (error) {
@@ -175,6 +176,23 @@ export function createImages({ database: { db }, storage }) {
     async list() {
       const rows = await db.select().from(images).orderBy(desc(images.createdAt));
       return rows.map(toImage);
+    },
+
+    /**
+     * @param {string[]} ids
+     * @returns {Promise<Map<string, Image>>}
+     */
+    async byIds(ids) {
+      const wanted = [...new Set(ids)].filter(isUuid);
+      if (!wanted.length) return new Map();
+      const rows = await db.select().from(images).where(inArray(images.id, wanted));
+      return new Map(rows.map((row) => [row.id, toImage(row)]));
+    },
+
+    /** @param {string} importKey @returns {Promise<Image | undefined>} */
+    async findImported(importKey) {
+      const [row] = await db.select().from(images).where(eq(images.importKey, importKey)).limit(1);
+      return row && toImage(row);
     },
 
     /**
