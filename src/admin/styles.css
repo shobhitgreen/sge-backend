@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+/* The website's brand palette, so the admin panel feels like the same company. */
+:root {
+  --paper: #f7f4ee;
+  --ink: #112e24;
+  --card: #fbfcf7;
+  --muted: #4d6558;
+  --line: #d5dfd2;
+  --sage: #e9efe2;
+  color-scheme: light;
+}
+
+@theme inline {
+  --font-sans: ui-sans-serif, system-ui, sans-serif;
+  --color-background: var(--paper);
+  --color-foreground: var(--ink);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-border: var(--line);
+  --color-sage: var(--sage);
+  --color-forest: #112e24;
+  --color-ink: var(--ink);
+  --color-amber: #e2a445;
+  --color-ring: #e2a445;
+}
+
+@layer base {
+  body { background: var(--paper); color: var(--ink); }
+  :focus-visible { outline: 2px solid var(--color-amber); outline-offset: 3px; }
+}

@@ -1,0 +1,114 @@
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { after } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+import { createApp } from '../src/server/app.js';
+import { connect } from '../src/server/db/client.js';
+import { migrate } from '../src/server/db/migrate.js';
+
+const serverUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+if (!serverUrl) throw new Error('Set DATABASE_URL (or TEST_DATABASE_URL) and start PostgreSQL with `npm run db:local`.');
+
+export const origin = 'http://admin.test';
+const projectRoot = fileURLToPath(new URL('..', import.meta.url));
+
+/**
+ * Starts the app against a fresh, migrated PostgreSQL database that is dropped when the test file ends.
+ * @param {{ config?: object }} [options]
+ */
+export async function startApp(options = {}) {
+  const name = `sge_test_${randomBytes(6).toString('hex')}`;
+  const databaseUrl = Object.assign(new URL(serverUrl), { pathname: `/${name}` }).toString();
+  const cleanup = [];
+  after(async () => {
+    for (const step of cleanup.reverse()) await step();
+  });
+
+  const admin = new pg.Client({ connectionString: serverUrl });
+  await admin.connect();
+  cleanup.push(() => admin.end());
+  await admin.query(`CREATE DATABASE ${name}`);
+  cleanup.push(() => admin.query(`DROP DATABASE ${name} WITH (FORCE)`));
+
+  const database = connect(databaseUrl);
+  cleanup.push(() => database.close());
+  await migrate(database);
+
+  const app = createApp({ database, config: { appOrigin: origin, ...options.config } });
+  const server = await new Promise((resolve) => {
+    const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+  });
+  cleanup.push(() => {
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  return {
+    baseUrl,
+    database,
+    client: new Client(baseUrl),
+    newClient: () => new Client(baseUrl),
+    /** Runs `src/cli/super-admin.js` against this test's database, typing each answer on its own line. */
+    superAdmin: (command, answers) => runCommand(['src/cli/super-admin.js', command], answers, { DATABASE_URL: databaseUrl }),
+  };
+}
+
+/**
+ * @param {string[]} args
+ * @param {string[]} answers
+ * @param {Record<string, string>} env
+ * @returns {Promise<{ code: number, output: string }>}
+ */
+function runCommand(args, answers, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, args, { cwd: projectRoot, env: { ...process.env, ...env } });
+    let output = '';
+    child.stdout.on('data', (chunk) => { output += chunk; });
+    child.stderr.on('data', (chunk) => { output += chunk; });
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, output }));
+    child.stdin.end(answers.map((answer) => `${answer}\n`).join(''));
+  });
+}
+
+/** A browser-like client that keeps cookies between requests and sends the admin origin. */
+export class Client {
+  /** @param {string} baseUrl */
+  constructor(baseUrl) {
+    this.baseUrl = baseUrl;
+    this.cookies = new Map();
+  }
+
+  /**
+   * @param {string} method
+   * @param {string} path
+   * @param {{ body?: unknown, origin?: string | null, cookie?: string, rawBody?: string }} [options]
+   *   `cookie` replaces the stored cookies for this request; `rawBody` sends text as JSON without encoding it.
+   */
+  async request(method, path, { body, origin: requestOrigin = origin, cookie, rawBody } = {}) {
+    const headers = {};
+    if (body !== undefined || rawBody !== undefined) headers['content-type'] = 'application/json';
+    if (requestOrigin) headers.origin = requestOrigin;
+    const stored = [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; ');
+    if (cookie ?? stored) headers.cookie = cookie ?? stored;
+    const response = await fetch(this.baseUrl + path, {
+      method,
+      headers,
+      body: rawBody ?? (body === undefined ? undefined : JSON.stringify(body)),
+    });
+    for (const cookie of response.headers.getSetCookie()) {
+      const [pair, ...attributes] = cookie.split(';');
+      const [name, value] = pair.split('=');
+      const expired = !value || attributes.some((attribute) => /^\s*expires=thu, 01 jan 1970/i.test(attribute));
+      if (expired) this.cookies.delete(name);
+      else this.cookies.set(name, value);
+    }
+    const text = await response.text();
+    return { status: response.status, headers: response.headers, body: text ? JSON.parse(text) : null };
+  }
+
+  get(path, options) { return this.request('GET', path, options); }
+  post(path, body, options) { return this.request('POST', path, { ...options, body }); }
+}

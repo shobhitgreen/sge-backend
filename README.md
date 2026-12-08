@@ -1,0 +1,42 @@
+# sge-backend
+
+The API and admin panel behind the Shobhit Green Energy website. Express serves a JSON API under `/api` and the React admin panel at every other path, from one process. PostgreSQL stores the data, through Drizzle.
+
+Planning lives in the `sge-website` repository: the domain glossary (`GLOSSARY.md`), the decision record for this stack (`docs/adr/0001-separate-express-backend.md`) and the spec and tickets in its GitHub Issues.
+
+## Run it locally (Windows, macOS or Linux)
+
+Prerequisites: Node.js 24 and npm.
+
+1. Install dependencies: `npm ci`
+2. Create your configuration: copy `.env.example` to `.env`. The defaults match the local database below.
+3. Start PostgreSQL: `npm run db:local`, and leave that terminal open. It runs PostgreSQL on `127.0.0.1:54330`, with its data in the ignored `.local` folder. To use your own PostgreSQL instead, put its connection string in `DATABASE_URL`.
+4. In a second terminal, create the tables: `npm run db:migrate`
+5. Create the Super Admin: `npm run super-admin:create`. It asks for an email and a password (12–128 characters). There is no default password, and there can only be one Super Admin.
+6. Start the app: `npm run dev`, then open the address in `APP_ORIGIN` (by default http://127.0.0.1:3200) and log in.
+
+Use exactly the host in `APP_ORIGIN` when you open the admin panel: requests that change data from any other origin are refused, and `localhost` and `127.0.0.1` count as different origins.
+
+### Forgotten Super Admin password
+
+Someone with access to the server runs `npm run super-admin:reset` in a terminal. It asks for the Super Admin's email and a new password, then signs the Super Admin out everywhere.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Runs the API and the admin panel with hot reload |
+| `npm run build` | Builds the admin panel into `dist/admin` |
+| `npm start` | Runs the built app; set `NODE_ENV=production` so it serves `dist/admin` |
+| `npm test` | Runs the API tests (needs PostgreSQL running) |
+| `npm run typecheck` | Type-checks the server code |
+| `npm run db:generate` | Creates a new migration after changing the database schema |
+| `npm run db:migrate` | Applies pending migrations |
+
+## Tests
+
+Tests exercise the app only through its HTTP API and its commands, never through internal modules. Each test file creates its own temporary PostgreSQL database, runs the migrations, starts the app on a random port and drops the database afterwards, so tests never touch your data. They need the server in `DATABASE_URL` (or `TEST_DATABASE_URL`) to be running and to allow creating databases.
+
+## Production
+
+Set `NODE_ENV=production`, an `https://` `APP_ORIGIN` (cookies are then marked secure), a production `DATABASE_URL` with TLS, and `PORT`. Run `npm ci`, `npm run build` and `npm run db:migrate`, create the Super Admin once, then `npm start`. Hosting has not been chosen yet; the app only needs Node.js 24 and PostgreSQL.
