@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { HttpError } from '../http/errors.js';
-import { faqListForPlace } from './faqs.js';
 
 /**
  * Published content for the website. Anyone can read it, so it must never include Drafts.
@@ -37,8 +36,10 @@ export function publicContentRoutes({ teamMembers, faqs, products, projects }) {
     response.json({ project: { ...project, faqs: await publishedFaqsIn(`project:${project.id}`) } });
   });
 
-  router.get('/faqs/:place', faqListForPlace(faqs), async (request, response) => {
-    response.json({ faqs: await response.locals.faqList.listPublished() });
+  router.get('/faqs/:place', async (request, response) => {
+    const list = await faqs.findShown(String(request.params.place));
+    if (!list) throw new HttpError(404, 'not-found', 'There is no such FAQ place.');
+    response.json({ faqs: await list.listPublished() });
   });
 
   return router;

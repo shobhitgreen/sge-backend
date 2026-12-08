@@ -8,7 +8,7 @@ import { publishableRoutes } from './publishable.js';
  * @param {import('../faqs/faqs.js').Faqs} faqs
  * @returns {import('express').RequestHandler}
  */
-export const faqListForPlace = (faqs) => async (request, response, next) => {
+const faqListForPlace = (faqs) => async (request, response, next) => {
   const list = await faqs.find(String(request.params.place));
   if (!list) throw new HttpError(404, 'not-found', 'There is no such FAQ place.');
   response.locals.faqList = list;

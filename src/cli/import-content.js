@@ -9,6 +9,7 @@ import { connect } from '../server/db/client.js';
 import { faqPlaces } from '../server/faqs/limits.js';
 import { createImages } from '../server/images/images.js';
 import { storageFromConfig } from '../server/images/storage.js';
+import { pagesShowingProjects } from '../server/projects/projects.js';
 import { createWebsiteNotifier } from '../server/publishing/website.js';
 
 /**
@@ -54,7 +55,7 @@ try {
     const { id } = await importImage(images, `${key}/image`, `products/${image.file}`, image.alt);
     return products.importPublished(key, { ...content, imageIds: [id] });
   });
-  await importAll('Projects', ['/', '/projects', '/about', '/contact', ...seedProjects.map(({ content }) => `/projects/${content.slug}`)], seedProjects,
+  await importAll('Projects', pagesShowingProjects(seedProjects.map(({ content }) => content.slug)), seedProjects,
     async ({ key, heroImage, coverImage, detailImages, content }) => projects.importPublished(key, {
       ...content,
       heroImageId: await projectImageId(heroImage),

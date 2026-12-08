@@ -68,6 +68,41 @@ test('only existing Products and Projects are FAQ places', async () => {
   assert.equal((await app.client.get(`/api/public/faqs/project:${crypto.randomUUID()}`)).status, 404);
 });
 
+test('the FAQs of a Project or Product that is not on the website are not public', async () => {
+  const app = await startApp();
+  const superAdmin = await app.signedInSuperAdmin();
+  const projectId = await published(superAdmin, '/api/admin/projects', project, 'project');
+  const productId = (await superAdmin.post('/api/admin/products', product)).body.product.id;
+  await published(superAdmin, `/api/admin/faqs/project:${projectId}`, where, 'faq');
+  await published(superAdmin, `/api/admin/faqs/product:${productId}`, bags, 'faq');
+  assert.equal((await app.client.get(`/api/public/faqs/project:${projectId}`)).body.faqs[0].question, where.question);
+
+  await superAdmin.post(`/api/admin/projects/${projectId}/unpublish`);
+
+  assert.equal((await app.client.get(`/api/public/faqs/project:${projectId}`)).status, 404);
+  assert.equal((await app.client.get(`/api/public/faqs/product:${productId}`)).status, 404, 'a Draft Product');
+});
+
+test('Project and Product FAQs need the FAQs Permission, not the Projects or Products one', async () => {
+  const app = await startApp();
+  const { superAdmin, staff, id } = await app.withStaffMember();
+  const projectId = await published(superAdmin, '/api/admin/projects', project, 'project');
+  const productId = await published(superAdmin, '/api/admin/products', product, 'product');
+  const places = [`project:${projectId}`, `product:${productId}`];
+
+  await superAdmin.put(`/api/admin/staff/${id}/permissions`, { permissions: { projects: 'edit', products: 'edit' } });
+  for (const place of places) {
+    assert.equal((await staff.get(`/api/admin/faqs/${place}`)).status, 403, place);
+    assert.equal((await staff.post(`/api/admin/faqs/${place}`, where)).status, 403, place);
+  }
+
+  await superAdmin.put(`/api/admin/staff/${id}/permissions`, { permissions: { faqs: 'view' } });
+  for (const place of places) {
+    assert.equal((await staff.get(`/api/admin/faqs/${place}`)).status, 200, place);
+    assert.equal((await staff.post(`/api/admin/faqs/${place}`, where)).status, 403, place);
+  }
+});
+
 test('removing a Project or a Product removes its FAQs', async () => {
   const app = await startApp();
   const superAdmin = await app.signedInSuperAdmin();

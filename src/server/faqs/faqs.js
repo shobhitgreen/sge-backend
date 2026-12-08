@@ -95,18 +95,30 @@ export function createFaqs({ database: { db }, website, itemPlaces }) {
     return match && isUuid(match[2]) ? { type: /** @type {'product' | 'project'} */ (match[1]), id: match[2] } : null;
   }
 
+  /**
+   * The FAQ list for a place, or null when there is no such place.
+   * @param {string} place such as `products`, `general`, `product:<id>` or `project:<id>`
+   */
+  async function find(place) {
+    if (isFixedPlace(place)) return listIn(place, [faqPlaces[place].page]);
+    const item = itemPlace(place);
+    if (!item) return null;
+    const places = itemPlaces[item.type];
+    if (!(await places.find(item.id))) return null;
+    return listIn(place, async () => (await places.find(item.id))?.livePages ?? []);
+  }
+
   return {
+    find,
+
     /**
-     * The FAQ list for a place, or null when there is no such place.
-     * @param {string} place such as `products`, `general`, `product:<id>` or `project:<id>`
+     * The FAQ list for a place the website shows, or null: a Product's or Project's FAQs are hidden with it.
+     * @param {string} place
      */
-    async find(place) {
-      if (isFixedPlace(place)) return listIn(place, [faqPlaces[place].page]);
+    async findShown(place) {
       const item = itemPlace(place);
-      if (!item) return null;
-      const places = itemPlaces[item.type];
-      if (!(await places.find(item.id))) return null;
-      return listIn(place, async () => (await places.find(item.id))?.livePages ?? []);
+      if (item && !(await itemPlaces[item.type].find(item.id))?.livePages.length) return null;
+      return find(place);
     },
 
     /** Every FAQ place, named for Staff members, with the website page that shows it. */

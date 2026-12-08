@@ -10,7 +10,8 @@ import {
 } from './limits.js';
 
 /** The pages listing Projects or showing a Project's location, besides each Project's own page. */
-const pagesListingProjects = ['/', '/projects', '/about', '/contact'];
+/** The website pages showing Projects with these slugs: every page listing Projects, and each Project's own. @param {string[]} slugs */
+export const pagesShowingProjects = (slugs) => ['/', '/projects', '/about', '/contact', ...slugs.map((slug) => `/projects/${slug}`)];
 
 /**
  * @typedef {{ label: string, value: number, decimals: number, unit: string }} Figure
@@ -76,8 +77,8 @@ function cleanFigureTable(input) {
   const table = /** @type {any} */ (input);
   const titleProblem = textProblem(table?.title, 'enter its title', maxShortTextLength);
   if (titleProblem) return { problem: titleProblem };
-  const textProblemFound = optionalTextProblem(table.text, maxLongTextLength);
-  if (textProblemFound) return { problem: `text: ${textProblemFound}` };
+  const bodyProblem = optionalTextProblem(table.text, maxLongTextLength);
+  if (bodyProblem) return { problem: `text: ${bodyProblem}` };
   const rows = cleanList(table.rows, { name: 'Row', max: maxFigureRows }, cleanFigure);
   if ('problem' in rows) return rows;
   const total = table.total == null ? { value: null } : cleanFigure(table.total);
@@ -189,7 +190,7 @@ export function createProjects({ database: { db }, images, website, removeFaqs }
     db,
     table: /** @type {any} */ (projects),
     clean,
-    pagesShowingIt: (liveCopies) => [...pagesListingProjects, ...liveCopies.map(({ slug }) => `/projects/${slug}`)],
+    pagesShowingIt: (liveCopies) => pagesShowingProjects(liveCopies.map(({ slug }) => slug)),
     website,
   });
 

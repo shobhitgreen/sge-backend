@@ -178,11 +178,6 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
       return outcome.result === 'done' && outcome.row.published === null ? outcome : refreshingWebsite(outcome, outcome.result === 'done' ? [outcome.row.published] : []);
     },
 
-    /** Removes every item in this list at once, without refreshing the website. */
-    async removeAll() {
-      await db.delete(table).where(withinFilter);
-    },
-
     /**
      * Puts every item in the given order at once, so the order on the website changes immediately.
      * @param {unknown} ids
