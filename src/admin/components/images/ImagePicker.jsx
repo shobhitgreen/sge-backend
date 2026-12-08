@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ImageIcon, X } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
 import { ImageLibrary } from './ImageLibrary.jsx';
@@ -6,6 +7,8 @@ import { ImageLibrary } from './ImageLibrary.jsx';
 /**
  * A form control for choosing one image from the library, or uploading a new one, for content screens.
  * Pass `editable={canEditImages(staff)}` so Staff members without edit rights only see the library.
+ * The library has its own forms, so the dialog lives outside the surrounding form in the DOM, and its submit events
+ * are stopped because React still passes them up to the surrounding form's `onSubmit`.
  * @param {{ label: string, value: object | null, onChange: (image: object | null) => void, editable: boolean }} props
  */
 export function ImagePicker({ label, value, onChange, editable }) {
@@ -27,10 +30,11 @@ export function ImagePicker({ label, value, onChange, editable }) {
         <Button type="button" variant="outline" size="sm" onClick={show}>{value ? 'Change image' : 'Choose image'}</Button>
         {value && <Button type="button" variant="ghost" size="sm" onClick={() => onChange(null)}>Remove</Button>}
       </div>
-      <dialog
+      {createPortal(<dialog
         ref={dialog}
         aria-label={label}
         onClose={() => setOpen(false)}
+        onSubmit={(event) => event.stopPropagation()}
         className="m-auto w-[min(64rem,calc(100vw-2rem))] rounded-[1.35rem] border border-border bg-background p-0 backdrop:bg-forest/40"
       >
         <div className="flex items-center justify-between border-b border-border px-5 py-3">
@@ -51,7 +55,7 @@ export function ImagePicker({ label, value, onChange, editable }) {
             />
           )}
         </div>
-      </dialog>
+      </dialog>, document.body)}
     </div>
   );
 }
