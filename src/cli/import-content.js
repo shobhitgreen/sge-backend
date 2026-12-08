@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { faqs as seedFaqs } from '../../content/seed/faqs.js';
+import { products as seedProducts } from '../../content/seed/products.js';
 import { teamMembers as seedTeamMembers } from '../../content/seed/team.js';
 import { loadConfig } from '../server/config.js';
 import { connect } from '../server/db/client.js';
@@ -7,6 +8,7 @@ import { createFaqs } from '../server/faqs/faqs.js';
 import { faqPlaces } from '../server/faqs/limits.js';
 import { createImages } from '../server/images/images.js';
 import { storageFromConfig } from '../server/images/storage.js';
+import { createProducts } from '../server/products/products.js';
 import { createWebsiteNotifier } from '../server/publishing/website.js';
 import { createTeamMembers } from '../server/team/team-members.js';
 
@@ -21,6 +23,7 @@ try {
   const website = createWebsiteNotifier(config.website);
   const teamMembers = createTeamMembers({ database, images, website });
   const faqs = createFaqs({ database, website });
+  const products = createProducts({ database, images, website });
   /** Website pages showing something this run added. */
   const changedPages = new Set();
 
@@ -42,8 +45,12 @@ try {
   }
 
   await importAll('Team Members', '/about', seedTeamMembers, async ({ key, name, role, photo }) => {
-    const imageId = photo ? (await importPhoto(images, key, name, photo)).id : null;
+    const imageId = photo ? (await importImage(images, `${key}/photo`, `team/${photo}`, `Portrait of ${name}`)).id : null;
     return teamMembers.importPublished(key, { name, role, imageId });
+  });
+  await importAll('Products', '/products', seedProducts, async ({ key, image, content }) => {
+    const { id } = await importImage(images, `${key}/image`, `products/${image.file}`, image.alt);
+    return products.importPublished(key, { ...content, imageIds: [id] });
   });
   for (const [place, { label, page }] of Object.entries(faqPlaces)) {
     await importAll(`${label} FAQs`, page, seedFaqs[place], ({ key, question, answer }) => (
@@ -57,16 +64,15 @@ try {
 
 /**
  * @param {import('../server/images/images.js').Images} images
- * @param {string} key
- * @param {string} name
- * @param {string} file
+ * @param {string} importKey
+ * @param {string} file below `content/seed/`
+ * @param {string} alt
  */
-async function importPhoto(images, key, name, file) {
-  const importKey = `${key}/photo`;
+async function importImage(images, importKey, file, alt) {
   const existing = await images.findImported(importKey);
   if (existing) return existing;
-  const data = await readFile(new URL(`../../content/seed/team/${file}`, import.meta.url));
-  const outcome = await images.upload({ data, alt: `Portrait of ${name}`, uploadedBy: null, importKey });
-  if (outcome.result !== 'done') throw new Error(`The photo ${file} could not be imported: ${JSON.stringify(outcome)}`);
+  const data = await readFile(new URL(`../../content/seed/${file}`, import.meta.url));
+  const outcome = await images.upload({ data, alt, uploadedBy: null, importKey });
+  if (outcome.result !== 'done') throw new Error(`The image ${file} could not be imported: ${JSON.stringify(outcome)}`);
   return outcome.image;
 }

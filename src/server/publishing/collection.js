@@ -24,13 +24,14 @@ import { importedContent } from '../db/schema.js';
  * @param {{
  *   db: import('../db/client.js').Database['db'],
  *   table: PublishableTable,
- *   clean: (input: any) => Promise<{ value: object } | { problems: Record<string, string> }>,
+ *   clean: (input: any, id?: string) => Promise<{ value: object } | { problems: Record<string, string> }>,
  *   pagesShowingIt: string[],
  *   website: import('./website.js').WebsiteNotifier,
  *   within?: { key: string, value: string },
  * }} options
  *   `within` names the column and value of one list, for content kept in several separately ordered lists:
  *   items outside it are invisible to this collection, and new items join it.
+ *   `clean` checks and tidies a Draft; it is given the id of the item being edited, if any.
  */
 export function createPublishableCollection({ db, table, clean, pagesShowingIt, website, within }) {
   const ordered = [asc(table.position), asc(table.createdAt)];
@@ -89,6 +90,8 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
      * @returns {Promise<{ result: 'added' | 'kept' } | { result: 'invalid', problems: Record<string, string> }>}
      */
     async importPublished(importKey, input) {
+      const [seen] = await db.select().from(importedContent).where(eq(importedContent.key, importKey));
+      if (seen) return { result: 'kept' };
       const cleaned = await clean(input);
       if ('problems' in cleaned) return { result: 'invalid', problems: cleaned.problems };
       return db.transaction(async (tx) => {
@@ -108,7 +111,8 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
 
     /** @param {string} id @returns {Promise<Outcome>} */
     async update(id, input) {
-      const cleaned = await clean(input);
+      if (!isUuid(id)) return { result: 'not-found' };
+      const cleaned = await clean(input, id);
       if ('problems' in cleaned) return { result: 'invalid', problems: cleaned.problems };
       return changeOne(id, async () => (await db.update(table)
         .set({ draft: cleaned.value, updatedAt: new Date() })

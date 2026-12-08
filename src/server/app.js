@@ -8,6 +8,8 @@ import { createWebsiteNotifier } from './publishing/website.js';
 import { imageRoutes } from './routes/images.js';
 import { createFaqs } from './faqs/faqs.js';
 import { faqRoutes } from './routes/faqs.js';
+import { createProducts } from './products/products.js';
+import { productRoutes } from './routes/products.js';
 import { publishableRoutes } from './routes/publishable.js';
 import { publicContentRoutes } from './routes/public-content.js';
 import { createTeamMembers } from './team/team-members.js';
@@ -55,6 +57,7 @@ export function createApp({ database, config }) {
   const website = createWebsiteNotifier(config.website ?? null);
   const teamMembers = createTeamMembers({ database, images, website });
   const faqs = createFaqs({ database, website });
+  const products = createProducts({ database, images, website });
   app.use('/api/admin/team', publishableRoutes({
     listFor: () => teamMembers,
     itemName: 'teamMember',
@@ -62,7 +65,8 @@ export function createApp({ database, config }) {
     notFound: 'There is no such Team Member.',
   }));
   app.use('/api/admin/faqs', faqRoutes({ faqs }));
-  app.use('/api/public', publicContentRoutes({ teamMembers, faqs }));
+  app.use('/api/admin/products', productRoutes({ products }));
+  app.use('/api/public', publicContentRoutes({ teamMembers, faqs, products }));
   app.use('/api', () => {
     throw new HttpError(404, 'not-found', 'There is nothing at this address.');
   });

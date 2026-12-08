@@ -8,12 +8,13 @@ import { Dashboard } from '@/pages/Dashboard.jsx';
 import { FaqsPage } from '@/pages/FaqsPage.jsx';
 import { ImagesPage } from '@/pages/ImagesPage.jsx';
 import { LoginPage } from '@/pages/LoginPage.jsx';
+import { ProductsPage } from '@/pages/ProductsPage.jsx';
 import { SettingsPage } from '@/pages/SettingsPage.jsx';
 import { StaffPage } from '@/pages/StaffPage.jsx';
 import { TeamPage } from '@/pages/TeamPage.jsx';
 
 /** Areas that have their own screen; the rest show a placeholder until they are built. */
-const areaPages = { team: TeamPage, faqs: FaqsPage };
+const areaPages = { products: ProductsPage, team: TeamPage, faqs: FaqsPage };
 
 export function App() {
   const [session, setSession] = useState({ status: 'loading' });

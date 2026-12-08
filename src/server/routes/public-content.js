@@ -6,9 +6,10 @@ import { knownFaqPlace } from './faqs.js';
  * @param {{
  *   teamMembers: import('../team/team-members.js').TeamMembers,
  *   faqs: import('../faqs/faqs.js').Faqs,
+ *   products: import('../products/products.js').Products,
  * }} dependencies
  */
-export function publicContentRoutes({ teamMembers, faqs }) {
+export function publicContentRoutes({ teamMembers, faqs, products }) {
   const router = Router();
   router.use((request, response, next) => {
     response.set('cache-control', 'no-store');
@@ -17,6 +18,10 @@ export function publicContentRoutes({ teamMembers, faqs }) {
 
   router.get('/team-members', async (request, response) => {
     response.json({ teamMembers: await teamMembers.listPublished() });
+  });
+
+  router.get('/products', async (request, response) => {
+    response.json({ products: await products.listPublished() });
   });
 
   router.get('/faqs/:place', knownFaqPlace, async (request, response) => {

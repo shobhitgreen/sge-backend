@@ -85,6 +85,11 @@ export function usePublishableList(path, { listName, itemName }) {
       if (!window.confirm(`Remove ${name}? This can't be undone.`)) return;
       changeWebsiteContent(() => api(`${path}/${id}`, { method: 'DELETE' }), 'Removed.', () => setItems((current) => current.filter((item) => item.id !== id)));
     },
+    /**
+     * Runs another change to one item that takes effect on the website at once, such as marking a Pack size
+     * Out of stock. `request` answers with the changed item.
+     */
+    changeItem: (request, done) => changeWebsiteContent(request, done, (body) => replace(body[itemName])),
     move(index, offset) {
       const ids = items.map(({ id }) => id);
       [ids[index], ids[index + offset]] = [ids[index + offset], ids[index]];

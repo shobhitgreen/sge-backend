@@ -64,6 +64,11 @@ export const teamMembers = pgTable('team_members', publishable(), (table) => [
   index('team_members_position_index').on(table.position),
 ]);
 
+export const products = pgTable('products', publishable(), (table) => [
+  uniqueIndex('products_import_key_unique').on(table.importKey),
+  index('products_position_index').on(table.position),
+]);
+
 export const faqs = pgTable('faqs', {
   ...publishable(),
   /** Where the FAQ is shown, such as `products` or `general`; each place has its own order. */

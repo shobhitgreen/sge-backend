@@ -37,6 +37,26 @@ test('the content import publishes the existing Products FAQs in order, and Gene
   assert.deepEqual((await app.client.get('/api/public/faqs/general')).body.faqs, []);
 });
 
+test('the content import publishes the three existing Products with their slugs, kinds and images', async () => {
+  const app = await startApp();
+
+  await app.importContent();
+  await app.importContent();
+
+  const products = (await app.client.get('/api/public/products')).body.products;
+  assert.deepEqual(products.map(({ slug, kind, quotationLink }) => [slug, kind, quotationLink]), [
+    ['cbg', 'display-only', false],
+    ['dry-fertilizer', 'orderable', false],
+    ['liquid-fertilizer', 'orderable', false],
+  ]);
+  assert.equal(products[1].name, 'Dry organic fertilizer');
+  assert.deepEqual(products[1].learnMore, { href: '/learn/slurry-myth-and-fact', label: 'Myths and facts about slurry fertilizer' });
+  assert.equal(products[1].description.split('\n\n').length, 2);
+  assert.ok(products.every(({ images }) => images.length === 1));
+  const photo = await app.client.fetchPublic(products[0].images[0].sizes.small.url);
+  assert.equal(photo.status, 200);
+});
+
 test('running the content import again does not bring back items Staff members removed', async () => {
   const app = await startApp();
   const superAdmin = await app.signedInSuperAdmin();

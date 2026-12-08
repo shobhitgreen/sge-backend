@@ -26,6 +26,20 @@ import { HttpError } from '../http/errors.js';
 const invalid = (problems) => new HttpError(400, 'invalid-input', 'Check the highlighted fields.', problems);
 
 /**
+ * The response body for a change to one item, naming it `itemName`; refusals become HTTP errors.
+ * @template Item
+ * @param {ItemOutcome<Item>} outcome
+ * @param {{ itemName: string, notFound: string }} names
+ */
+export function itemOrThrow(outcome, { itemName, notFound }) {
+  switch (outcome.result) {
+    case 'done': return { [itemName]: outcome.item, ...(outcome.website && { website: outcome.website }) };
+    case 'invalid': throw invalid(outcome.problems);
+    case 'not-found': throw new HttpError(404, 'not-found', notFound);
+  }
+}
+
+/**
  * Admin routes for one kind of publishable content: list, add, edit the Draft, publish, unpublish, remove and
  * reorder. Responses name items with `itemName` and lists with `listName`, and say whether the website refreshed
  * when a change affects it. Use after the area's Permission guard.
@@ -39,22 +53,15 @@ const invalid = (problems) => new HttpError(400, 'invalid-input', 'Check the hig
  */
 export function publishableRoutes({ listFor, itemName, listName, notFound }) {
   const router = Router({ mergeParams: true });
-
   /** @param {ItemOutcome<Item>} outcome */
-  function itemOrThrow(outcome) {
-    switch (outcome.result) {
-      case 'done': return { [itemName]: outcome.item, ...(outcome.website && { website: outcome.website }) };
-      case 'invalid': throw invalid(outcome.problems);
-      case 'not-found': throw new HttpError(404, 'not-found', notFound);
-    }
-  }
+  const respond = (outcome) => itemOrThrow(outcome, { itemName, notFound });
 
   router.get('/', async (request, response) => {
     response.json({ [listName]: await listFor(request).list() });
   });
 
   router.post('/', async (request, response) => {
-    response.status(201).json(itemOrThrow(await listFor(request).create(request.body)));
+    response.status(201).json(respond(await listFor(request).create(request.body)));
   });
 
   router.put('/order', async (request, response) => {
@@ -65,19 +72,19 @@ export function publishableRoutes({ listFor, itemName, listName, notFound }) {
   });
 
   router.put('/:id', async (request, response) => {
-    response.json(itemOrThrow(await listFor(request).update(request.params.id, request.body)));
+    response.json(respond(await listFor(request).update(request.params.id, request.body)));
   });
 
   router.post('/:id/publish', async (request, response) => {
-    response.json(itemOrThrow(await listFor(request).publish(request.params.id)));
+    response.json(respond(await listFor(request).publish(request.params.id)));
   });
 
   router.post('/:id/unpublish', async (request, response) => {
-    response.json(itemOrThrow(await listFor(request).unpublish(request.params.id)));
+    response.json(respond(await listFor(request).unpublish(request.params.id)));
   });
 
   router.delete('/:id', async (request, response) => {
-    const { website } = itemOrThrow(await listFor(request).remove(request.params.id));
+    const { website } = respond(await listFor(request).remove(request.params.id));
     response.json(website ? { website } : {});
   });
 
