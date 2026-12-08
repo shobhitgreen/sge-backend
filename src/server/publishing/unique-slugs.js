@@ -1,5 +1,5 @@
 import { and, ne, or, sql } from 'drizzle-orm';
-import { slugFormProblem, slugFromText } from './slugs.js';
+import { maxSlugLength, slugFormProblem, slugFromText } from './slugs.js';
 
 /**
  * Slugs for one publishable content type, unique across every item's Draft and live copies, so publishing can
@@ -36,7 +36,8 @@ export function createUniqueSlugs(db, table) {
       const base = slugFromText(name);
       if (!base) return null;
       for (let number = 1; ; number++) {
-        const candidate = number === 1 ? base : `${base.slice(0, 75).replace(/-+$/, '')}-${number}`;
+        const suffix = `-${number}`;
+        const candidate = number === 1 ? base : `${base.slice(0, maxSlugLength - suffix.length).replace(/-+$/, '')}${suffix}`;
         if (!(await taken(candidate, exceptId))) return { slug: candidate };
       }
     },

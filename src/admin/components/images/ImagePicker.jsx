@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, ImageIcon, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
+import { moved } from '@/lib/utils';
 import { ImageLibrary } from './ImageLibrary.jsx';
 
 /**
@@ -89,12 +90,8 @@ export function ImageListPicker({ label, value, onChange, editable, max, caption
       if (!value.some((item) => item.image.id === image.id)) onChange([...value, captions ? { image, caption: '' } : { image }]);
     },
   });
-  /** @param {number} index @param {number} offset */
-  function move(index, offset) {
-    const next = [...value];
-    [next[index], next[index + offset]] = [next[index + offset], next[index]];
-    onChange(next);
-  }
+  /** @param {number} index @param {-1 | 1} offset */
+  const move = (index, offset) => onChange(moved(value, index, offset));
 
   return (
     <div className="grid gap-2">

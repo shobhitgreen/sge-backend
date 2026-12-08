@@ -9,24 +9,13 @@ import { FormAlert } from '@/components/ui/form-alert.jsx';
 import { api } from '@/lib/api';
 import { canEdit, canEditImages } from '@/lib/areas';
 import { formErrors } from '@/lib/form-errors';
+import { moved } from '@/lib/utils';
 import {
   maxBenefitLength, maxBenefits, maxDescriptionLength, maxLinkLabelLength, maxLinkLength, maxPackSizeLabelLength, maxPackSizes,
   maxProductImages, maxProductNameLength, productKinds,
 } from '../../server/products/limits.js';
+import { formatRupees, paiseFromRupees, rupeeText } from '../../server/products/prices.js';
 import { maxSlugLength, slugFromText } from '../../server/publishing/slugs.js';
-
-const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
-/** @param {number} paise */
-const formatPrice = (paise) => rupees.format(paise / 100);
-
-/**
- * Whole paise from a rupee amount such as "450" or "450.50", or NaN so the server explains what is wrong.
- * @param {string} text
- */
-function paiseFrom(text) {
-  const cleaned = text.replace(/[₹,\s]/g, '');
-  return /^\d+(\.\d{1,2})?$/.test(cleaned) ? Math.round(Number(cleaned) * 100) : Number.NaN;
-}
 
 export function ProductsPage({ staff }) {
   const editable = canEdit(staff, 'products');
@@ -108,7 +97,7 @@ function ProductCard({ list, index, staff, editable }) {
           {draft.packSizes.map((packSize) => (
             <li key={packSize.id} className="flex flex-wrap items-center gap-3 text-sm">
               <span className="min-w-32 font-semibold">{packSize.label}</span>
-              <span className="text-muted">{formatPrice(packSize.pricePaise)} inclusive of GST</span>
+              <span className="text-muted">{formatRupees(packSize.pricePaise)} inclusive of GST</span>
               {packSize.outOfStock && <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-semibold text-rose-900">Out of stock</span>}
               {editable && (
                 <Button variant="ghost" size="sm" disabled={list.pending} onClick={() => toggleStock(packSize)}>
@@ -123,12 +112,15 @@ function ProductCard({ list, index, staff, editable }) {
   );
 }
 
-/** A Pack size row while editing; `price` is the rupee text as typed. */
+/**
+ * A Pack size row while editing; `price` is the rupee text as typed. Out of stock is changed from the list, where
+ * it takes effect at once, so the form keeps whatever it currently is.
+ */
 const packSizeRow = (packSize) => ({
   id: packSize?.id,
   key: packSize?.id ?? crypto.randomUUID(),
   label: packSize?.label ?? '',
-  price: packSize ? String(packSize.pricePaise / 100) : '',
+  price: packSize ? rupeeText(packSize.pricePaise) : '',
   outOfStock: packSize?.outOfStock ?? false,
 });
 
@@ -161,7 +153,7 @@ function ProductForm({ title, staff, initial, onSave, onCancel }) {
         benefits: String(form.get('benefits')).split('\n'),
         learnMore: linkLabel || linkHref ? { label: linkLabel, href: linkHref } : null,
         packSizes: kind === 'orderable'
-          ? packSizes.map(({ id, label, price, outOfStock }) => ({ id, label, pricePaise: paiseFrom(price), outOfStock }))
+          ? packSizes.map(({ id, label, price, outOfStock }) => ({ id, label, pricePaise: paiseFromRupees(price), outOfStock }))
           : [],
       });
     } catch (error) {
@@ -172,12 +164,8 @@ function ProductForm({ title, staff, initial, onSave, onCancel }) {
 
   /** @param {number} index @param {object} change */
   const changePackSize = (index, change) => setPackSizes((rows) => rows.map((row, at) => (at === index ? { ...row, ...change } : row)));
-  /** @param {number} index @param {number} offset */
-  function movePackSize(index, offset) {
-    const next = [...packSizes];
-    [next[index], next[index + offset]] = [next[index + offset], next[index]];
-    setPackSizes(next);
-  }
+  /** @param {number} index @param {-1 | 1} offset */
+  const movePackSize = (index, offset) => setPackSizes(moved(packSizes, index, offset));
 
   return (
     <section className="mb-6 max-w-3xl rounded-[1.35rem] border border-border bg-card p-6">
@@ -200,7 +188,7 @@ function ProductForm({ title, staff, initial, onSave, onCancel }) {
               <input type="radio" name="kind" value={value} checked={kind === value} onChange={() => setKind(value)} />
               {label}
               <span className="text-sm text-muted">
-                {value === 'orderable' ? '— Customers can order it in Pack sizes.' : '— shown for information only.'}
+                {value === 'orderable' ? '— Customers can order it in Pack sizes.' : '— Customers can’t order it, but can request a Quotation.'}
               </span>
             </label>
           ))}
@@ -240,10 +228,7 @@ function ProductForm({ title, staff, initial, onSave, onCancel }) {
                 <input aria-label={`Pack size ${index + 1} price in rupees`} placeholder="₹ 450.00" inputMode="decimal" value={row.price}
                   onChange={(event) => changePackSize(index, { price: event.target.value })}
                   className="min-h-10 w-32 rounded-lg border border-border bg-card px-3 outline-none focus:border-forest" />
-                <label className="flex items-center gap-1.5 text-sm">
-                  <input type="checkbox" checked={row.outOfStock} onChange={(event) => changePackSize(index, { outOfStock: event.target.checked })} />
-                  Out of stock
-                </label>
+                {row.outOfStock && <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-semibold text-rose-900">Out of stock</span>}
                 <Button type="button" variant="ghost" size="sm" disabled={index === 0} onClick={() => movePackSize(index, -1)} aria-label={`Move Pack size ${index + 1} up`}><ArrowUp className="size-4" aria-hidden="true" /></Button>
                 <Button type="button" variant="ghost" size="sm" disabled={index === packSizes.length - 1} onClick={() => movePackSize(index, 1)} aria-label={`Move Pack size ${index + 1} down`}><ArrowDown className="size-4" aria-hidden="true" /></Button>
                 <Button type="button" variant="ghost" size="sm" onClick={() => setPackSizes((rows) => rows.filter((_, at) => at !== index))} aria-label={`Remove Pack size ${index + 1}`}><X className="size-4" aria-hidden="true" /></Button>

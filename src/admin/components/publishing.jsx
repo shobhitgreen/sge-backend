@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Pencil, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
 import { FormAlert, FormSuccess, FormWarning } from '@/components/ui/form-alert.jsx';
 import { api } from '@/lib/api';
+import { moved } from '@/lib/utils';
 
 const statuses = {
   draft: { label: 'Draft', className: 'bg-amber/20 text-ink' },
@@ -91,8 +92,7 @@ export function usePublishableList(path, { listName, itemName }) {
      */
     changeItem: (request, done) => changeWebsiteContent(request, done, (body) => replace(body[itemName])),
     move(index, offset) {
-      const ids = items.map(({ id }) => id);
-      [ids[index], ids[index + offset]] = [ids[index + offset], ids[index]];
+      const ids = moved(items.map(({ id }) => id), index, offset);
       changeWebsiteContent(() => api(`${path}/order`, { method: 'PUT', body: { ids } }), 'Order saved.', (body) => setItems(body[listName]));
     },
   };

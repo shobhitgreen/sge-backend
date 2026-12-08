@@ -124,6 +124,10 @@ test('Pack sizes keep the order Staff members give them, and keep their ids when
   assert.equal(packSizes[0].id, large.id);
   assert.equal(packSizes[2].id, small.id);
   assert.ok(packSizes[1].id && ![small.id, large.id].includes(packSizes[1].id));
+
+  const removed = await superAdmin.put(`/api/admin/products/${created.id}`, { ...dryFertilizer, packSizes: [packSizes[0]] });
+
+  assert.deepEqual(removed.body.product.draft.packSizes.map(({ id }) => id), [large.id]);
 });
 
 test('Pack size prices are whole paise above zero, and labels are needed and distinct', async () => {
@@ -253,6 +257,7 @@ test('Products need the Products Permission: view to see them, edit to change th
   await superAdmin.put(`/api/admin/staff/${id}/permissions`, { permissions: { products: 'edit' } });
 
   assert.equal((await staff.post('/api/admin/products', biogas)).status, 201);
+  assert.equal((await staff.post(`/api/admin/products/${product.id}/unpublish`)).status, 200);
 });
 
 test('publishing a Product refreshes the Products page', async () => {
