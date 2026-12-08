@@ -8,6 +8,7 @@ import { FormAlert } from '@/components/ui/form-alert.jsx';
 import { api } from '@/lib/api';
 import { canEdit } from '@/lib/areas';
 import { formErrors } from '@/lib/form-errors';
+import { navigate } from '@/lib/route.jsx';
 import { maxAnswerLength, maxQuestionLength } from '../../server/faqs/limits.js';
 
 const placeGroups = [
@@ -42,7 +43,7 @@ export function FaqsPage({ staff, detail }) {
           <select
             id={pickerId}
             value={place.place}
-            onChange={(event) => { window.location.hash = `#/faqs/${event.target.value}`; }}
+            onChange={(event) => navigate(`/faqs/${event.target.value}`)}
             className="min-h-11 rounded-xl border border-border bg-card px-3 outline-none focus:border-forest focus:ring-2 focus:ring-amber/40"
           >
             {placeGroups.map((group) => {

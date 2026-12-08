@@ -2,7 +2,7 @@ import { createElement, useEffect, useState } from 'react';
 import { AdminLayout, menuFor } from '@/components/AdminLayout.jsx';
 import { api } from '@/lib/api';
 import { areas } from '@/lib/areas';
-import { useHashRoute } from '@/lib/use-hash-route';
+import { useRoute } from '@/lib/route.jsx';
 import { AreaPage } from '@/pages/AreaPage.jsx';
 import { Dashboard } from '@/pages/Dashboard.jsx';
 import { FaqsPage } from '@/pages/FaqsPage.jsx';
@@ -16,13 +16,13 @@ import { TeamPage } from '@/pages/TeamPage.jsx';
 
 /**
  * Areas that have their own screen; the rest show a placeholder until they are built. Each gets the Staff member and
- * `detail`, the rest of the address after the area, such as the FAQ place in `#/faqs/general`.
+ * `detail`, the rest of the address after the area, such as the FAQ place in `/faqs/general`.
  */
 const areaPages = { products: ProductsPage, projects: ProjectsPage, team: TeamPage, faqs: FaqsPage };
 
 export function App() {
   const [session, setSession] = useState({ status: 'loading' });
-  const requested = useHashRoute();
+  const requested = useRoute();
 
   useEffect(() => {
     api('/admin/auth/me')

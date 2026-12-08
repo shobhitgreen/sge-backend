@@ -3,6 +3,7 @@ import { ImageIcon, LayoutDashboard, Leaf, LogOut, Settings, ShieldCheck } from 
 import { Button } from '@/components/ui/button.jsx';
 import { api } from '@/lib/api';
 import { areas, canView, canViewImages } from '@/lib/areas';
+import { Link } from '@/lib/route.jsx';
 import { cn } from '@/lib/utils';
 
 /** The menu for this Staff member: only the areas they have Permission for, and Staff for the Super Admin. */
@@ -37,9 +38,9 @@ export function AdminLayout({ staff, route, onSignedOut, children }) {
         </div>
         <nav aria-label="Admin" className="-mx-1 mt-4 flex gap-1 overflow-x-auto pb-1 md:mx-0 md:mt-8 md:flex-col md:overflow-visible">
           {menuFor(staff).map(({ id, label, icon: Icon }) => (
-            <a
+            <Link
               key={id}
-              href={`#/${id}`}
+              href={`/${id}`}
               aria-current={route === id ? 'page' : undefined}
               className={cn(
                 'flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold transition',
@@ -47,7 +48,7 @@ export function AdminLayout({ staff, route, onSignedOut, children }) {
               )}
             >
               <Icon className={cn('size-4', route === id && 'text-amber')} aria-hidden="true" />{label}
-            </a>
+            </Link>
           ))}
         </nav>
       </aside>
