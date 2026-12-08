@@ -45,13 +45,25 @@ export async function startApp(options = {}) {
   });
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
+  const newClient = () => new Client(baseUrl);
+  const superAdmin = (command, answers) => runCommand(['src/cli/super-admin.js', command], answers, { DATABASE_URL: databaseUrl });
   return {
-    client: new Client(baseUrl),
-    newClient: () => new Client(baseUrl),
+    client: newClient(),
+    newClient,
     /** Runs `src/cli/super-admin.js` against this test's database, typing each answer on its own line. */
-    superAdmin: (command, answers) => runCommand(['src/cli/super-admin.js', command], answers, { DATABASE_URL: databaseUrl }),
+    superAdmin,
+    /** Creates the Super Admin with the setup command and returns a client logged in as them. */
+    async signedInSuperAdmin() {
+      const setup = await superAdmin('create', [superAdminLogin.email, superAdminLogin.password, superAdminLogin.password]);
+      if (setup.code !== 0) throw new Error(setup.output);
+      const client = newClient();
+      await client.logIn(superAdminLogin);
+      return client;
+    },
   };
 }
+
+export const superAdminLogin = { email: 'superadmin@shobhitgreenenergy.com', password: 'a long and unique passphrase' };
 
 /**
  * @param {string[]} args
@@ -109,4 +121,12 @@ export class Client {
 
   get(path, options) { return this.request('GET', path, options); }
   post(path, body, options) { return this.request('POST', path, { ...options, body }); }
+  put(path, body, options) { return this.request('PUT', path, { ...options, body }); }
+
+  /** @param {{ email: string, password: string }} login */
+  async logIn(login) {
+    const response = await this.post('/api/admin/auth/login', login);
+    if (response.status !== 200) throw new Error(`Login failed with ${response.status}: ${JSON.stringify(response.body)}`);
+    return response.body.staff;
+  }
 }

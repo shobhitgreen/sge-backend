@@ -1,26 +1,20 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { and, eq, gt, isNull } from 'drizzle-orm';
+import { randomBytes } from 'node:crypto';
+import { and, eq, gt, isNull, ne } from 'drizzle-orm';
+import { isUniqueViolation } from '../db/errors.js';
 import { staff, staffSessions } from '../db/schema.js';
 import { createAttemptLimiter } from '../auth/attempt-limiter.js';
 import { decoyHash, hashPassword, verifyPassword } from '../auth/passwords.js';
 import { cleanEmail, emailProblem, passwordProblem } from './credentials.js';
+import { hashToken, revokeSessions } from './sessions.js';
+import { toStaffMember } from './staff-member.js';
 
 const sessionHours = 12;
 export const sessionMaxAgeSeconds = sessionHours * 3600;
 export const lockoutMinutes = 15;
 
-/** @param {string} token */
-const hashToken = (token) => createHash('sha256').update(token).digest('base64url');
-
-/** @param {typeof staff.$inferSelect} row */
-const publicStaff = (row) => ({ id: row.id, name: row.name, email: row.email, isSuperAdmin: row.isSuperAdmin });
-
-/** @typedef {ReturnType<typeof publicStaff>} StaffMember */
+/** @typedef {import('./staff-member.js').StaffMember} StaffMember */
 
 export class SetupError extends Error {}
-
-/** @param {unknown} error */
-const isUniqueViolation = (error) => /** @type {{ code?: string }} */ (error)?.code === '23505';
 
 /**
  * Staff member accounts, Super Admin setup, and admin panel sessions.
@@ -32,14 +26,6 @@ export function createStaffAuth({ db }) {
   // address cannot spray guesses across many emails.
   const accountAttempts = createAttemptLimiter({ maxFailures: 5, windowMs });
   const addressAttempts = createAttemptLimiter({ maxFailures: 20, windowMs });
-
-  /**
-   * @param {Pick<typeof db, 'update'>} executor
-   * @param {import('drizzle-orm').SQL} which
-   */
-  const revokeSessions = (executor, which) => executor.update(staffSessions)
-    .set({ revokedAt: new Date() })
-    .where(and(which, isNull(staffSessions.revokedAt)));
 
   return {
     /** @param {{ email: unknown, password: unknown }} input */
@@ -56,7 +42,7 @@ export function createStaffAuth({ db }) {
           passwordHash: await hashPassword(/** @type {string} */ (input.password)),
           isSuperAdmin: true,
         }).returning();
-        return publicStaff(row);
+        return toStaffMember(row);
       } catch (error) {
         if (isUniqueViolation(error)) throw new SetupError('A Super Admin, or a Staff member with this email, already exists. Nothing was changed.');
         throw error;
@@ -79,7 +65,7 @@ export function createStaffAuth({ db }) {
           .returning();
         if (!row) throw new SetupError(`${email || 'That email'} is not the Super Admin. Nothing was changed.`);
         await revokeSessions(tx, eq(staffSessions.staffId, row.id));
-        return publicStaff(row);
+        return toStaffMember(row);
       });
     },
 
@@ -105,7 +91,7 @@ export function createStaffAuth({ db }) {
         tokenHash: hashToken(token),
         expiresAt: new Date(Date.now() + sessionMaxAgeSeconds * 1000),
       });
-      return { result: 'signed-in', staff: publicStaff(row), token };
+      return { result: 'signed-in', staff: toStaffMember(row), token };
     },
 
     /**
@@ -123,7 +109,26 @@ export function createStaffAuth({ db }) {
           isNull(staff.deactivatedAt),
         ))
         .limit(1);
-      return row ? publicStaff(row.staff) : null;
+      return row ? toStaffMember(row.staff) : null;
+    },
+
+    /**
+     * A Staff member's own password change in Settings. Ends their other sessions and keeps this one.
+     * @param {{ staffId: string, token: string, currentPassword: unknown, newPassword: unknown }} change
+     * @returns {Promise<{ result: 'changed' } | { result: 'invalid', problems: Record<string, string> }>}
+     */
+    async changePassword({ staffId, token, currentPassword, newPassword }) {
+      const [row] = await db.select({ passwordHash: staff.passwordHash }).from(staff).where(eq(staff.id, staffId)).limit(1);
+      const matches = typeof currentPassword === 'string' && await verifyPassword(currentPassword, row?.passwordHash ?? decoyHash);
+      if (!row || !matches) return { result: 'invalid', problems: { currentPassword: 'Your current password is incorrect.' } };
+      const problem = passwordProblem(newPassword);
+      if (problem) return { result: 'invalid', problems: { newPassword: problem } };
+      const passwordHash = await hashPassword(/** @type {string} */ (newPassword));
+      await db.transaction(async (tx) => {
+        await tx.update(staff).set({ passwordHash, updatedAt: new Date() }).where(eq(staff.id, staffId));
+        await revokeSessions(tx, and(eq(staffSessions.staffId, staffId), ne(staffSessions.tokenHash, hashToken(token))));
+      });
+      return { result: 'changed' };
     },
 
     /** @param {string | undefined} token */

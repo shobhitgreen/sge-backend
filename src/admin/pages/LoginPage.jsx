@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { Leaf } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
 import { Field } from '@/components/ui/field.jsx';
+import { FormAlert } from '@/components/ui/form-alert.jsx';
 import { api } from '@/lib/api';
+import { formErrors } from '@/lib/form-errors';
 
 export function LoginPage({ onSignedIn }) {
   const [errors, setErrors] = useState({});
@@ -20,7 +22,7 @@ export function LoginPage({ onSignedIn }) {
       });
       onSignedIn(staff);
     } catch (error) {
-      setErrors({ ...error.fields, form: Object.keys(error.fields ?? {}).length ? undefined : error.message });
+      setErrors(formErrors(error));
       setPending(false);
     }
   }
@@ -38,7 +40,7 @@ export function LoginPage({ onSignedIn }) {
         <form className="grid gap-4" onSubmit={submit} noValidate>
           <Field label="Email" name="email" type="email" autoComplete="username" required error={errors.email} />
           <Field label="Password" name="password" type="password" autoComplete="current-password" required error={errors.password} />
-          {errors.form && <p className="rounded-xl bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800" role="alert">{errors.form}</p>}
+          <FormAlert>{errors.form}</FormAlert>
           <Button type="submit" variant="forest" disabled={pending}>{pending ? 'Logging in…' : 'Log in'}</Button>
         </form>
       </div>

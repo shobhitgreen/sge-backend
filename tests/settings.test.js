@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { startApp, superAdminLogin } from './harness.js';
+
+const priya = { name: 'Priya Shah', email: 'priya@shobhitgreenenergy.com', password: 'priya initial passphrase' };
+const newPassword = 'priya chosen passphrase';
+
+async function withStaffMember() {
+  const app = await startApp();
+  const superAdmin = await app.signedInSuperAdmin();
+  await superAdmin.post('/api/admin/staff', priya);
+  const staff = app.newClient();
+  await staff.logIn(priya);
+  return { app, staff };
+}
+
+test('a Staff member changes their password, staying signed in here and signed out elsewhere', async () => {
+  const { app, staff } = await withStaffMember();
+  const otherDevice = app.newClient();
+  await otherDevice.logIn(priya);
+
+  const changed = await staff.post('/api/admin/settings/password', { currentPassword: priya.password, newPassword });
+
+  assert.equal(changed.status, 204);
+  assert.equal((await staff.get('/api/admin/auth/me')).status, 200);
+  assert.equal((await otherDevice.get('/api/admin/auth/me')).status, 401);
+  assert.equal((await app.newClient().post('/api/admin/auth/login', priya)).status, 401);
+  await app.newClient().logIn({ email: priya.email, password: newPassword });
+});
+
+test('changing your password requires the current password', async () => {
+  const { app, staff } = await withStaffMember();
+
+  const wrong = await staff.post('/api/admin/settings/password', { currentPassword: 'not my passphrase', newPassword });
+
+  assert.equal(wrong.status, 400);
+  assert.match(wrong.body.error.fields.currentPassword, /incorrect/);
+  await app.newClient().logIn(priya);
+});
+
+test('a new password must meet the password rules', async () => {
+  const { staff } = await withStaffMember();
+
+  const weak = await staff.post('/api/admin/settings/password', { currentPassword: priya.password, newPassword: 'short' });
+
+  assert.equal(weak.status, 400);
+  assert.match(weak.body.error.fields.newPassword, /at least 12 characters/);
+});
+
+test('the Super Admin changes their own password in Settings', async () => {
+  const app = await startApp();
+  const superAdmin = await app.signedInSuperAdmin();
+
+  const changed = await superAdmin.post('/api/admin/settings/password', { currentPassword: superAdminLogin.password, newPassword });
+
+  assert.equal(changed.status, 204);
+  await app.newClient().logIn({ email: superAdminLogin.email, password: newPassword });
+});
+
+test('changing a password needs a signed-in Staff member', async () => {
+  const app = await startApp();
+
+  const anonymous = await app.client.post('/api/admin/settings/password', { currentPassword: 'x', newPassword });
+
+  assert.equal(anonymous.status, 401);
+});

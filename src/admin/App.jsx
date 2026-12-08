@@ -1,10 +1,17 @@
 import { useEffect, useState } from 'react';
+import { AdminLayout, menuFor } from '@/components/AdminLayout.jsx';
 import { api } from '@/lib/api';
+import { areas } from '@/lib/areas';
+import { useHashRoute } from '@/lib/use-hash-route';
+import { AreaPage } from '@/pages/AreaPage.jsx';
 import { Dashboard } from '@/pages/Dashboard.jsx';
 import { LoginPage } from '@/pages/LoginPage.jsx';
+import { SettingsPage } from '@/pages/SettingsPage.jsx';
+import { StaffPage } from '@/pages/StaffPage.jsx';
 
 export function App() {
   const [session, setSession] = useState({ status: 'loading' });
+  const requested = useHashRoute();
 
   useEffect(() => {
     api('/admin/auth/me')
@@ -18,5 +25,16 @@ export function App() {
   if (session.status === 'signed-out') {
     return <LoginPage onSignedIn={(staff) => setSession({ status: 'signed-in', staff })} />;
   }
-  return <Dashboard staff={session.staff} onSignedOut={() => setSession({ status: 'signed-out' })} />;
+
+  const { staff } = session;
+  const route = menuFor(staff).some((item) => item.id === requested) ? requested : 'dashboard';
+  const area = areas.find((candidate) => candidate.id === route);
+  return (
+    <AdminLayout staff={staff} route={route} onSignedOut={() => setSession({ status: 'signed-out' })}>
+      {route === 'dashboard' && <Dashboard staff={staff} />}
+      {area && <AreaPage key={area.id} staff={staff} area={area} />}
+      {route === 'staff' && <StaffPage />}
+      {route === 'settings' && <SettingsPage />}
+    </AdminLayout>
+  );
 }

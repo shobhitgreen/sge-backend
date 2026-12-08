@@ -1,0 +1,1 @@
+ALTER TABLE "staff" ADD COLUMN "permissions" jsonb DEFAULT '{}'::jsonb NOT NULL;

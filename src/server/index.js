@@ -8,7 +8,11 @@ const database = connect(config.databaseUrl);
 const app = createApp({ database, config });
 await mountAdminPanel(app, { production: config.production });
 
-const server = app.listen(config.port, () => {
+const server = app.listen(config.port, (error) => {
+  if (error) {
+    console.error(`sge-backend could not start on port ${config.port}: ${error.message}`);
+    process.exit(1);
+  }
   console.log(`sge-backend is listening on port ${config.port}. Admin panel: ${config.appOrigin}`);
 });
 

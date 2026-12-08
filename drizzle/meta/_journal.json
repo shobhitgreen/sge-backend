@@ -8,6 +8,13 @@
       "when": 1796714374397,
       "tag": "0000_staff",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796715051624,
+      "tag": "0001_staff_permissions",
+      "breakpoints": true
     }
   ]
 }
