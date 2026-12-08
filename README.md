@@ -13,7 +13,7 @@ Prerequisites: Node.js 24 and npm.
 3. Start PostgreSQL: `npm run db:local`, and leave that terminal open. It runs PostgreSQL on `127.0.0.1:54330`, with its data in the ignored `.local` folder. To use your own PostgreSQL instead, put its connection string in `DATABASE_URL`.
 4. In a second terminal, create the tables: `npm run db:migrate`
 5. Create the Super Admin: `npm run super-admin:create`. It asks for an email and a password (12–128 characters). There is no default password, and there can only be one Super Admin.
-6. Load the content the website showed before the backend existed (the six Team Members, with photos), as Published: `npm run content:import`. Running it again adds nothing and leaves your edits alone.
+6. Load the content the website showed before the backend existed (the six Team Members with photos, and the Products FAQs), as Published: `npm run content:import`. Running it again adds nothing and leaves your edits alone.
 7. Start the app: `npm run dev`, then open the address in `APP_ORIGIN` (by default http://127.0.0.1:3200) and log in.
 
 Use exactly the host in `APP_ORIGIN` when you open the admin panel: requests that change data from any other origin are refused, and `localhost` and `127.0.0.1` count as different origins.

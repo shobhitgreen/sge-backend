@@ -91,7 +91,7 @@ export function createTeamMembers({ database: { db }, images, website }) {
   async function withTeamMember(outcome) {
     if (outcome.result !== 'done') return outcome;
     const { row, ...rest } = outcome;
-    return { ...rest, teamMember: toTeamMember(row, await photosFor([row])) };
+    return { ...rest, item: toTeamMember(row, await photosFor([row])) };
   }
 
   return {

@@ -55,6 +55,15 @@ export const teamMembers = pgTable('team_members', publishable(), (table) => [
   index('team_members_position_index').on(table.position),
 ]);
 
+export const faqs = pgTable('faqs', {
+  ...publishable(),
+  /** Where the FAQ is shown, such as `products` or `general`; each place has its own order. */
+  place: text('place').notNull(),
+}, (table) => [
+  uniqueIndex('faqs_import_key_unique').on(table.importKey),
+  index('faqs_place_position_index').on(table.place, table.position),
+]);
+
 export const staffSessions = pgTable('staff_sessions', {
   id: uuid('id').primaryKey().defaultRandom(),
   staffId: uuid('staff_id').notNull().references(() => staff.id, { onDelete: 'cascade' }),

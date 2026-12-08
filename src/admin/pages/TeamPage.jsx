@@ -1,50 +1,19 @@
-import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Pencil, Trash2, UserPlus } from 'lucide-react';
+import { useState } from 'react';
+import { UserPlus } from 'lucide-react';
 import { PageHeader } from '@/components/AdminLayout.jsx';
 import { ImagePicker } from '@/components/images/ImagePicker.jsx';
-import { StatusBadge, websiteMessage } from '@/components/publishing.jsx';
+import { PublishingControls, PublishingMessages, StatusBadge, usePublishableList } from '@/components/publishing.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Field } from '@/components/ui/field.jsx';
-import { FormAlert, FormSuccess, FormWarning } from '@/components/ui/form-alert.jsx';
-import { api } from '@/lib/api';
+import { FormAlert } from '@/components/ui/form-alert.jsx';
 import { canEdit, canEditImages } from '@/lib/areas';
 import { formErrors } from '@/lib/form-errors';
 import { maxNameLength, maxRoleLength } from '../../server/team/limits.js';
 
 export function TeamPage({ staff }) {
   const editable = canEdit(staff, 'team');
-  const [members, setMembers] = useState(null);
-  const [loadError, setLoadError] = useState(null);
+  const list = usePublishableList('/admin/team', { listName: 'teamMembers', itemName: 'teamMember' });
   const [adding, setAdding] = useState(false);
-  const [message, setMessage] = useState({});
-  const [pending, setPending] = useState(false);
-
-  useEffect(() => {
-    api('/admin/team').then(({ teamMembers }) => setMembers(teamMembers), (error) => setLoadError(error.message));
-  }, []);
-
-  const replace = (updated) => setMembers((current) => current.map((member) => (member.id === updated.id ? updated : member)));
-
-  /** Runs a change that affects the website and reports how the website took it. */
-  async function changeWebsiteContent(request, done, apply) {
-    setPending(true);
-    setMessage({});
-    try {
-      const result = await request();
-      apply(result);
-      setMessage(websiteMessage(done, result.website));
-    } catch (error) {
-      setMessage({ error: error.message });
-    } finally {
-      setPending(false);
-    }
-  }
-
-  function move(index, offset) {
-    const ids = members.map(({ id }) => id);
-    [ids[index], ids[index + offset]] = [ids[index + offset], ids[index]];
-    changeWebsiteContent(() => api('/admin/team/order', { method: 'PUT', body: { ids } }), 'Order saved.', ({ teamMembers }) => setMembers(teamMembers));
-  }
 
   return (
     <>
@@ -60,51 +29,25 @@ export function TeamPage({ staff }) {
           staff={staff}
           onCancel={() => setAdding(false)}
           onSave={async (details) => {
-            const { teamMember } = await api('/admin/team', { method: 'POST', body: details });
-            setMembers((current) => [...current, teamMember]);
+            await list.create(details, `${details.name} saved as a Draft. Publish to show them on the website.`);
             setAdding(false);
-            setMessage({ success: `${teamMember.draft.name} saved as a Draft. Publish to show them on the website.` });
           }}
         />
       )}
-      <div className="mb-4 grid gap-2">
-        <FormAlert>{loadError ?? message.error}</FormAlert>
-        <FormWarning>{message.warning}</FormWarning>
-        <FormSuccess>{message.success}</FormSuccess>
-      </div>
-      {members === null && !loadError && <p className="text-muted" role="status">Loading…</p>}
-      {members?.length === 0 && <p className="text-muted">No Team Members yet.</p>}
+      <PublishingMessages list={list} />
+      {list.items?.length === 0 && <p className="text-muted">No Team Members yet.</p>}
       <ol className="grid gap-4">
-        {members?.map((member, index) => (
-          <TeamMemberCard
-            key={member.id}
-            member={member}
-            staff={staff}
-            editable={editable}
-            pending={pending}
-            first={index === 0}
-            last={index === members.length - 1}
-            onMove={(offset) => move(index, offset)}
-            onSaved={(updated) => {
-              replace(updated);
-              setMessage({ success: 'Draft saved. Publish to show the changes on the website.' });
-            }}
-            onPublish={() => changeWebsiteContent(() => api(`/admin/team/${member.id}/publish`, { method: 'POST' }), 'Published.', ({ teamMember }) => replace(teamMember))}
-            onUnpublish={() => changeWebsiteContent(() => api(`/admin/team/${member.id}/unpublish`, { method: 'POST' }), 'Hidden from the website.', ({ teamMember }) => replace(teamMember))}
-            onRemove={() => {
-              if (!window.confirm(`Remove ${member.draft.name}? This can't be undone.`)) return;
-              changeWebsiteContent(() => api(`/admin/team/${member.id}`, { method: 'DELETE' }), 'Removed.', () => setMembers((current) => current.filter(({ id }) => id !== member.id)));
-            }}
-          />
+        {list.items?.map((member, index) => (
+          <TeamMemberCard key={member.id} list={list} index={index} staff={staff} editable={editable} />
         ))}
       </ol>
     </>
   );
 }
 
-function TeamMemberCard({ member, staff, editable, pending, first, last, onMove, onSaved, onPublish, onUnpublish, onRemove }) {
+function TeamMemberCard({ list, index, staff, editable }) {
   const [editing, setEditing] = useState(false);
-  const { draft, status } = member;
+  const { id, draft, status } = list.items[index];
 
   if (editing) {
     return (
@@ -115,8 +58,7 @@ function TeamMemberCard({ member, staff, editable, pending, first, last, onMove,
           initial={draft}
           onCancel={() => setEditing(false)}
           onSave={async (details) => {
-            const { teamMember } = await api(`/admin/team/${member.id}`, { method: 'PUT', body: details });
-            onSaved(teamMember);
+            await list.save(id, details);
             setEditing(false);
           }}
         />
@@ -134,16 +76,7 @@ function TeamMemberCard({ member, staff, editable, pending, first, last, onMove,
         <p className="text-sm text-muted">{draft.role}</p>
       </div>
       <StatusBadge status={status} />
-      {editable && (
-        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-          <Button variant="ghost" size="sm" disabled={pending || first} onClick={() => onMove(-1)} aria-label={`Move ${draft.name} up`}><ArrowUp className="size-4" aria-hidden="true" /></Button>
-          <Button variant="ghost" size="sm" disabled={pending || last} onClick={() => onMove(1)} aria-label={`Move ${draft.name} down`}><ArrowDown className="size-4" aria-hidden="true" /></Button>
-          <Button variant="outline" size="sm" disabled={pending} onClick={() => setEditing(true)}><Pencil className="size-4" aria-hidden="true" />Edit</Button>
-          {status !== 'published' && <Button variant="forest" size="sm" disabled={pending} onClick={onPublish}>Publish</Button>}
-          {status !== 'draft' && <Button variant="outline" size="sm" disabled={pending} onClick={onUnpublish}>Hide from website</Button>}
-          <Button variant="ghost" size="sm" disabled={pending} onClick={onRemove} aria-label={`Remove ${draft.name}`}><Trash2 className="size-4" aria-hidden="true" /></Button>
-        </div>
-      )}
+      {editable && <PublishingControls list={list} index={index} name={draft.name} onEdit={() => setEditing(true)} />}
     </li>
   );
 }

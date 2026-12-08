@@ -24,6 +24,19 @@ test('the content import publishes the six existing Team Members, with their pho
   assert.equal(photo.type, 'image/webp');
 });
 
+test('the content import publishes the existing Products FAQs in order, and General FAQs start empty', async () => {
+  const app = await startApp();
+
+  await app.importContent();
+  await app.importContent();
+
+  const questions = (await app.client.get('/api/public/faqs/products')).body.faqs.map(({ question }) => question);
+  assert.equal(questions.length, 8);
+  assert.equal(questions[0], 'What is the difference between raw biogas and CBG?');
+  assert.equal(questions[7], 'Where are nutrient content and application rates?');
+  assert.deepEqual((await app.client.get('/api/public/faqs/general')).body.faqs, []);
+});
+
 test('running the content import again adds nothing and keeps Staff members’ edits', async () => {
   const app = await startApp();
   const superAdmin = await app.signedInSuperAdmin();

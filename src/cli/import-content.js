@@ -1,7 +1,10 @@
 import { readFile } from 'node:fs/promises';
+import { faqs as seedFaqs } from '../../content/seed/faqs.js';
 import { teamMembers as seedTeamMembers } from '../../content/seed/team.js';
 import { loadConfig } from '../server/config.js';
 import { connect } from '../server/db/client.js';
+import { createFaqs } from '../server/faqs/faqs.js';
+import { faqPlaces } from '../server/faqs/limits.js';
 import { createImages } from '../server/images/images.js';
 import { storageFromConfig } from '../server/images/storage.js';
 import { createWebsiteNotifier } from '../server/publishing/website.js';
@@ -17,16 +20,37 @@ try {
   const images = createImages({ database, storage: storageFromConfig(config.images) });
   const website = createWebsiteNotifier(config.website);
   const teamMembers = createTeamMembers({ database, images, website });
+  const faqs = createFaqs({ database, website });
+  /** Website pages showing something this run added. */
+  const changedPages = new Set();
 
-  let added = 0;
-  for (const { key, name, role, photo } of seedTeamMembers) {
-    const imageId = photo ? (await importPhoto(images, key, name, photo)).id : null;
-    const outcome = await teamMembers.importPublished(key, { name, role, imageId });
-    if (outcome.result === 'invalid') throw new Error(`Team Member ${key} is not valid: ${JSON.stringify(outcome.problems)}`);
-    if (outcome.result === 'added') added++;
+  /**
+   * @param {string} label
+   * @param {string} page
+   * @param {{ key: string }[]} items
+   * @param {(item: any) => Promise<{ result: 'added' | 'kept' } | { result: 'invalid', problems: Record<string, string> }>} importOne
+   */
+  async function importAll(label, page, items, importOne) {
+    let added = 0;
+    for (const item of items) {
+      const outcome = await importOne(item);
+      if (outcome.result === 'invalid') throw new Error(`${label} ${item.key} is not valid: ${JSON.stringify(outcome.problems)}`);
+      if (outcome.result === 'added') added++;
+    }
+    console.log(`${label}: ${added} added, ${items.length - added} already imported.`);
+    if (added) changedPages.add(page);
   }
-  console.log(`Team Members: ${added} added, ${seedTeamMembers.length - added} already imported.`);
-  if (added) console.log(`Asking the website to refresh: ${await website.refresh(['/about'])}.`);
+
+  await importAll('Team Members', '/about', seedTeamMembers, async ({ key, name, role, photo }) => {
+    const imageId = photo ? (await importPhoto(images, key, name, photo)).id : null;
+    return teamMembers.importPublished(key, { name, role, imageId });
+  });
+  for (const [place, { label, page }] of Object.entries(faqPlaces)) {
+    await importAll(`${label} FAQs`, page, seedFaqs[place], ({ key, question, answer }) => (
+      faqs.in(/** @type {import('../server/faqs/faqs.js').FaqPlace} */ (place)).importPublished(key, { question, answer })));
+  }
+
+  if (changedPages.size) console.log(`Asking the website to refresh: ${await website.refresh([...changedPages])}.`);
 } finally {
   await database.close();
 }

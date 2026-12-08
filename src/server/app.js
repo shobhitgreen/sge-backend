@@ -6,8 +6,10 @@ import { createImages } from './images/images.js';
 import { storageFromConfig } from './images/storage.js';
 import { createWebsiteNotifier } from './publishing/website.js';
 import { imageRoutes } from './routes/images.js';
+import { createFaqs } from './faqs/faqs.js';
+import { faqRoutes } from './routes/faqs.js';
+import { publishableRoutes } from './routes/publishable.js';
 import { publicContentRoutes } from './routes/public-content.js';
-import { teamMemberRoutes } from './routes/team-members.js';
 import { createTeamMembers } from './team/team-members.js';
 import { settingsRoutes } from './routes/settings.js';
 import { staffAuthRoutes } from './routes/staff-auth.js';
@@ -50,9 +52,17 @@ export function createApp({ database, config }) {
   app.use('/api/admin/staff', signedIn, superAdminOnly, staffMemberRoutes({ staffMembers: createStaffMembers(database) }));
   app.use('/api/admin/images', signedIn, anyAreaPermission, imageRoutes({ images }));
   for (const area of areas) app.use(`/api/admin/${area}`, signedIn, areaPermission(area));
-  const teamMembers = createTeamMembers({ database, images, website: createWebsiteNotifier(config.website ?? null) });
-  app.use('/api/admin/team', teamMemberRoutes({ teamMembers }));
-  app.use('/api/public', publicContentRoutes({ teamMembers }));
+  const website = createWebsiteNotifier(config.website ?? null);
+  const teamMembers = createTeamMembers({ database, images, website });
+  const faqs = createFaqs({ database, website });
+  app.use('/api/admin/team', publishableRoutes({
+    listFor: () => teamMembers,
+    itemName: 'teamMember',
+    listName: 'teamMembers',
+    notFound: 'There is no such Team Member.',
+  }));
+  app.use('/api/admin/faqs', faqRoutes({ faqs }));
+  app.use('/api/public', publicContentRoutes({ teamMembers, faqs }));
   app.use('/api', () => {
     throw new HttpError(404, 'not-found', 'There is nothing at this address.');
   });
