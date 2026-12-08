@@ -1,60 +1,79 @@
-import { useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { PageHeader } from '@/components/AdminLayout.jsx';
 import { PublishingControls, PublishingMessages, StatusBadge, usePublishableList } from '@/components/publishing.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Field } from '@/components/ui/field.jsx';
 import { FormAlert } from '@/components/ui/form-alert.jsx';
+import { api } from '@/lib/api';
 import { canEdit } from '@/lib/areas';
 import { formErrors } from '@/lib/form-errors';
-import { cn } from '@/lib/utils';
-import { faqPlaces, maxAnswerLength, maxQuestionLength } from '../../server/faqs/limits.js';
+import { maxAnswerLength, maxQuestionLength } from '../../server/faqs/limits.js';
 
-const places = Object.entries(faqPlaces).map(([id, { label, page }]) => ({ id, label, page }));
+const placeGroups = [
+  { label: 'Pages', matches: (place) => !place.includes(':') },
+  { label: 'Products', matches: (place) => place.startsWith('product:') },
+  { label: 'Projects', matches: (place) => place.startsWith('project:') },
+];
 
-export function FaqsPage({ staff }) {
+/** @param {{ staff: object, detail: string }} props `detail` is the FAQ place in the address, such as `general`. */
+export function FaqsPage({ staff, detail }) {
   const editable = canEdit(staff, 'faqs');
-  const [placeId, setPlaceId] = useState(places[0].id);
-  const place = places.find(({ id }) => id === placeId);
+  const pickerId = useId();
+  const [places, setPlaces] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+
+  useEffect(() => {
+    api('/admin/faqs/places').then((body) => setPlaces(body.places), (error) => setLoadError(error.message));
+  }, []);
+
+  const place = places?.find((candidate) => candidate.place === detail) ?? places?.[0];
 
   return (
     <>
       <PageHeader
         title="FAQs"
-        description="Questions and answers, kept in separate lists for each place they appear. Changes are saved as a Draft; the website shows them once you publish."
+        description="Questions and answers, kept in separate lists for each place they appear: the Products page, the General FAQs, and each Product and Project. Changes are saved as a Draft; the website shows them once you publish."
       />
-      <div role="tablist" aria-label="FAQ places" className="mb-6 flex flex-wrap gap-2">
-        {places.map(({ id, label }) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={id === placeId}
-            onClick={() => setPlaceId(id)}
-            className={cn('rounded-full px-4 py-2 text-sm font-semibold transition', id === placeId ? 'bg-forest text-white' : 'bg-card text-ink hover:bg-forest/5')}
+      <FormAlert>{loadError}</FormAlert>
+      {places && (
+        <div className="mb-6 grid max-w-md gap-1.5">
+          <label htmlFor={pickerId} className="text-sm font-semibold">FAQ place</label>
+          <select
+            id={pickerId}
+            value={place.place}
+            onChange={(event) => { window.location.hash = `#/faqs/${event.target.value}`; }}
+            className="min-h-11 rounded-xl border border-border bg-card px-3 outline-none focus:border-forest focus:ring-2 focus:ring-amber/40"
           >
-            {label}
-          </button>
-        ))}
-      </div>
-      <FaqPlaceList key={place.id} place={place} editable={editable} />
+            {placeGroups.map((group) => {
+              const inGroup = places.filter(({ place: id }) => group.matches(id));
+              return inGroup.length > 0 && (
+                <optgroup key={group.label} label={group.label}>
+                  {inGroup.map(({ place: id, label }) => <option key={id} value={id}>{label}</option>)}
+                </optgroup>
+              );
+            })}
+          </select>
+        </div>
+      )}
+      {place && <FaqPlaceList key={place.place} place={place} editable={editable} />}
     </>
   );
 }
 
 function FaqPlaceList({ place, editable }) {
-  const list = usePublishableList(`/admin/faqs/${place.id}`, { listName: 'faqs', itemName: 'faq' });
+  const list = usePublishableList(`/admin/faqs/${place.place}`, { listName: 'faqs', itemName: 'faq' });
   const [adding, setAdding] = useState(false);
 
   return (
-    <section role="tabpanel" aria-label={`${place.label} FAQs`}>
+    <section aria-label={`${place.label} FAQs`}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">Shown on the website at <span className="font-semibold text-ink">{place.page}</span>.</p>
         {editable && !adding && <Button variant="forest" size="sm" onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden="true" />Add FAQ</Button>}
       </div>
       {adding && (
         <FaqForm
-          title={`New ${place.label} FAQ`}
+          title={`New FAQ for ${place.label}`}
           onCancel={() => setAdding(false)}
           onSave={async (details) => {
             await list.create(details, 'FAQ saved as a Draft. Publish to show it on the website.');
@@ -63,7 +82,7 @@ function FaqPlaceList({ place, editable }) {
         />
       )}
       <PublishingMessages list={list} />
-      {list.items?.length === 0 && <p className="text-muted">No {place.label} FAQs yet.</p>}
+      {list.items?.length === 0 && <p className="text-muted">No FAQs for {place.label} yet.</p>}
       <ol className="grid gap-4">
         {list.items?.map((faq, index) => <FaqCard key={faq.id} list={list} index={index} editable={editable} />)}
       </ol>

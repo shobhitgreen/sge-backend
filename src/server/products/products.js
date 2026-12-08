@@ -96,9 +96,10 @@ function cleanBenefits(input) {
  *   database: import('../db/client.js').Database,
  *   images: import('../images/images.js').Images,
  *   website: import('../publishing/website.js').WebsiteNotifier,
- * }} dependencies
+ *   removeFaqs: (place: string) => Promise<void>,
+ * }} dependencies `removeFaqs` deletes a removed Product's FAQs.
  */
-export function createProducts({ database: { db }, images, website }) {
+export function createProducts({ database: { db }, images, website, removeFaqs }) {
   const slugs = createUniqueSlugs(db, /** @type {any} */ (products));
 
   /** @param {unknown} input @returns {Promise<{ value: string[] } | { problem: string }>} */
@@ -190,6 +191,13 @@ export function createProducts({ database: { db }, images, website }) {
     published: row.published === null ? null : details(row.published, found),
   });
 
+  /** @param {import('../publishing/collection.js').Row} row @returns {import('../faqs/faqs.js').FaqPlaceDetails} */
+  const faqPlaceOf = (row) => ({
+    label: `Product: ${/** @type {ProductContent} */ (row.draft).name}`,
+    page: '/products',
+    livePages: row.published ? pagesShowingProducts : [],
+  });
+
   /** @param {import('../publishing/collection.js').Outcome} outcome */
   async function withProduct(outcome) {
     if (outcome.result !== 'done') return outcome;
@@ -219,7 +227,20 @@ export function createProducts({ database: { db }, images, website }) {
     /** @param {string} id */
     unpublish: async (id) => withProduct(await collection.unpublish(id)),
     /** @param {string} id */
-    remove: async (id) => withProduct(await collection.remove(id)),
+    async remove(id) {
+      const outcome = await collection.remove(id);
+      if (outcome.result === 'done') await removeFaqs(`product:${id}`);
+      return withProduct(outcome);
+    },
+
+    /** Each Product's FAQ list, as a place for `createFaqs`. @type {import('../faqs/faqs.js').ItemPlaces} */
+    faqPlaces: {
+      async find(id) {
+        const row = await collection.find(id);
+        return row ? faqPlaceOf(row) : null;
+      },
+      all: async () => (await collection.list()).map((row) => ({ id: row.id, ...faqPlaceOf(row) })),
+    },
     /** @param {unknown} ids */
     reorder: (ids) => collection.reorder(ids),
     /** @param {string} importKey @param {ProductContent} content */

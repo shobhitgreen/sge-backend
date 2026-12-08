@@ -1,11 +1,17 @@
 import { Router } from 'express';
-import { isFaqPlace } from '../faqs/faqs.js';
 import { HttpError } from '../http/errors.js';
 import { publishableRoutes } from './publishable.js';
 
-/** Refuses FAQ places that don't exist, before any route reads `request.params.place`. @type {import('express').RequestHandler} */
-export const knownFaqPlace = (request, response, next) => {
-  if (!isFaqPlace(request.params.place)) throw new HttpError(404, 'not-found', 'There is no such FAQ place.');
+/**
+ * Finds the FAQ list for `request.params.place` and keeps it in `response.locals.faqList`, refusing places that
+ * don't exist.
+ * @param {import('../faqs/faqs.js').Faqs} faqs
+ * @returns {import('express').RequestHandler}
+ */
+export const faqListForPlace = (faqs) => async (request, response, next) => {
+  const list = await faqs.find(String(request.params.place));
+  if (!list) throw new HttpError(404, 'not-found', 'There is no such FAQ place.');
+  response.locals.faqList = list;
   next();
 };
 
@@ -15,8 +21,11 @@ export const knownFaqPlace = (request, response, next) => {
  */
 export function faqRoutes({ faqs }) {
   const router = Router();
-  router.use('/:place', knownFaqPlace, publishableRoutes({
-    listFor: (request) => faqs.in(/** @type {import('../faqs/faqs.js').FaqPlace} */ (request.params.place)),
+  router.get('/places', async (request, response) => {
+    response.json({ places: await faqs.listPlaces() });
+  });
+  router.use('/:place', faqListForPlace(faqs), publishableRoutes({
+    listFor: (request, response) => response.locals.faqList,
     itemName: 'faq',
     listName: 'faqs',
     notFound: 'There is no such FAQ.',

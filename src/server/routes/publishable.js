@@ -18,7 +18,7 @@ import { HttpError } from '../http/errors.js';
  *   publish: (id: string) => Promise<ItemOutcome<Item>>,
  *   unpublish: (id: string) => Promise<ItemOutcome<Item>>,
  *   remove: (id: string) => Promise<ItemOutcome<Item>>,
- *   reorder: (ids: unknown) => Promise<{ result: 'done', website: import('../publishing/website.js').WebsiteRefresh }
+ *   reorder: (ids: unknown) => Promise<{ result: 'done', website?: import('../publishing/website.js').WebsiteRefresh }
  *     | { result: 'invalid', problems: Record<string, string> }>,
  * }} PublishableList
  */
@@ -45,7 +45,7 @@ export function itemOrThrow(outcome, { itemName, notFound }) {
  * when a change affects it. Use after the area's Permission guard.
  * @template Item
  * @param {{
- *   listFor: (request: import('express').Request) => PublishableList<Item>,
+ *   listFor: (request: import('express').Request, response: import('express').Response) => PublishableList<Item>,
  *   itemName: string,
  *   listName: string,
  *   notFound: string,
@@ -57,34 +57,34 @@ export function publishableRoutes({ listFor, itemName, listName, notFound }) {
   const respond = (outcome) => itemOrThrow(outcome, { itemName, notFound });
 
   router.get('/', async (request, response) => {
-    response.json({ [listName]: await listFor(request).list() });
+    response.json({ [listName]: await listFor(request, response).list() });
   });
 
   router.post('/', async (request, response) => {
-    response.status(201).json(respond(await listFor(request).create(request.body)));
+    response.status(201).json(respond(await listFor(request, response).create(request.body)));
   });
 
   router.put('/order', async (request, response) => {
-    const list = listFor(request);
+    const list = listFor(request, response);
     const outcome = await list.reorder(request.body?.ids);
     if (outcome.result === 'invalid') throw invalid(outcome.problems);
     response.json({ [listName]: await list.list(), website: outcome.website });
   });
 
   router.put('/:id', async (request, response) => {
-    response.json(respond(await listFor(request).update(request.params.id, request.body)));
+    response.json(respond(await listFor(request, response).update(request.params.id, request.body)));
   });
 
   router.post('/:id/publish', async (request, response) => {
-    response.json(respond(await listFor(request).publish(request.params.id)));
+    response.json(respond(await listFor(request, response).publish(request.params.id)));
   });
 
   router.post('/:id/unpublish', async (request, response) => {
-    response.json(respond(await listFor(request).unpublish(request.params.id)));
+    response.json(respond(await listFor(request, response).unpublish(request.params.id)));
   });
 
   router.delete('/:id', async (request, response) => {
-    const { website } = respond(await listFor(request).remove(request.params.id));
+    const { website } = respond(await listFor(request, response).remove(request.params.id));
     response.json(website ? { website } : {});
   });
 

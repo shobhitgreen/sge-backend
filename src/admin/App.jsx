@@ -9,12 +9,16 @@ import { FaqsPage } from '@/pages/FaqsPage.jsx';
 import { ImagesPage } from '@/pages/ImagesPage.jsx';
 import { LoginPage } from '@/pages/LoginPage.jsx';
 import { ProductsPage } from '@/pages/ProductsPage.jsx';
+import { ProjectsPage } from '@/pages/ProjectsPage.jsx';
 import { SettingsPage } from '@/pages/SettingsPage.jsx';
 import { StaffPage } from '@/pages/StaffPage.jsx';
 import { TeamPage } from '@/pages/TeamPage.jsx';
 
-/** Areas that have their own screen; the rest show a placeholder until they are built. */
-const areaPages = { products: ProductsPage, team: TeamPage, faqs: FaqsPage };
+/**
+ * Areas that have their own screen; the rest show a placeholder until they are built. Each gets the Staff member and
+ * `detail`, the rest of the address after the area, such as the FAQ place in `#/faqs/general`.
+ */
+const areaPages = { products: ProductsPage, projects: ProjectsPage, team: TeamPage, faqs: FaqsPage };
 
 export function App() {
   const [session, setSession] = useState({ status: 'loading' });
@@ -34,12 +38,14 @@ export function App() {
   }
 
   const { staff } = session;
-  const route = menuFor(staff).some((item) => item.id === requested) ? requested : 'dashboard';
+  const [page, ...detailParts] = requested.split('/');
+  const route = menuFor(staff).some((item) => item.id === page) ? page : 'dashboard';
+  const detail = route === page ? detailParts.join('/') : '';
   const area = areas.find((candidate) => candidate.id === route);
   return (
     <AdminLayout staff={staff} route={route} onSignedOut={() => setSession({ status: 'signed-out' })}>
       {route === 'dashboard' && <Dashboard staff={staff} />}
-      {area && (areaPages[area.id] ? createElement(areaPages[area.id], { staff }) : <AreaPage key={area.id} staff={staff} area={area} />)}
+      {area && (areaPages[area.id] ? createElement(areaPages[area.id], { staff, detail }) : <AreaPage key={area.id} staff={staff} area={area} />)}
       {route === 'images' && <ImagesPage staff={staff} />}
       {route === 'staff' && <StaffPage />}
       {route === 'settings' && <SettingsPage />}

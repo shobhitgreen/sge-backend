@@ -16,6 +16,9 @@ import { importedContent } from '../db/schema.js';
  * @typedef {{ result: 'done', row: Row, website?: import('./website.js').WebsiteRefresh }
  *   | { result: 'invalid', problems: Record<string, string> }
  *   | { result: 'not-found' }} Outcome
+ * @typedef {string[] | ((liveCopies: any[]) => string[] | Promise<string[]>)} PagesShowingIt
+ *   The website pages to refresh after a change, or a function giving them from the live copies the change
+ *   involved: before and after for one item, none for a new order.
  */
 
 /**
@@ -25,7 +28,7 @@ import { importedContent } from '../db/schema.js';
  *   db: import('../db/client.js').Database['db'],
  *   table: PublishableTable,
  *   clean: (input: any, id?: string) => Promise<{ value: object } | { problems: Record<string, string> }>,
- *   pagesShowingIt: string[],
+ *   pagesShowingIt: PagesShowingIt,
  *   website: import('./website.js').WebsiteNotifier,
  *   within?: { key: string, value: string },
  * }} options
@@ -45,10 +48,26 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
     return (last ?? -1) + 1;
   }
 
-  /** After a change the website shows, asks it to refresh and records how that went. @param {Outcome} outcome */
-  async function refreshingWebsite(outcome) {
+  /**
+   * Asks the website to refresh the pages showing these live copies, if any; nothing to refresh means no request.
+   * @param {unknown[]} liveCopies
+   * @returns {Promise<import('./website.js').WebsiteRefresh | undefined>}
+   */
+  async function refreshPagesShowing(liveCopies) {
+    const pages = Array.isArray(pagesShowingIt) ? pagesShowingIt : await pagesShowingIt(liveCopies.filter(Boolean));
+    return pages.length ? website.refresh([...new Set(pages)]) : undefined;
+  }
+
+  /**
+   * After a change the website shows, asks it to refresh and records how that went.
+   * @param {Outcome} outcome
+   * @param {unknown[]} liveCopies
+   * @returns {Promise<Outcome>}
+   */
+  async function refreshingWebsite(outcome, liveCopies) {
     if (outcome.result !== 'done') return outcome;
-    return { ...outcome, website: await website.refresh(pagesShowingIt) };
+    const refresh = await refreshPagesShowing(liveCopies);
+    return refresh ? { ...outcome, website: refresh } : outcome;
   }
 
   /**
@@ -60,6 +79,22 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
     if (!isUuid(id)) return { result: 'not-found' };
     const row = await change(id);
     return row ? { result: 'done', row } : { result: 'not-found' };
+  }
+
+  /**
+   * Changes the live copy of one item and refreshes the pages that showed it before or show it now.
+   * @param {string} id
+   * @param {object} values
+   * @returns {Promise<Outcome>}
+   */
+  async function changeLiveCopy(id, values) {
+    if (!isUuid(id)) return { result: 'not-found' };
+    const [before] = await db.select({ published: table.published }).from(table).where(thisItem(id));
+    const outcome = await changeOne(id, async () => (await db.update(table)
+      .set({ ...values, updatedAt: new Date() })
+      .where(thisItem(id))
+      .returning())[0]);
+    return refreshingWebsite(outcome, outcome.result === 'done' ? [before?.published, outcome.row.published] : []);
   }
 
   return {
@@ -74,6 +109,17 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
 
     /** @returns {Promise<Row[]>} */
     listPublished: () => db.select().from(table).where(and(isNotNull(table.published), withinFilter)).orderBy(...ordered),
+
+    /** @param {string} id @returns {Promise<Row | undefined>} */
+    async find(id) {
+      if (!isUuid(id)) return undefined;
+      return (await db.select().from(table).where(thisItem(id)))[0];
+    },
+
+    /** The item the content import added under this key, unless Staff members have removed it. @param {string} importKey */
+    async findImported(importKey) {
+      return (await db.select().from(table).where(and(eq(table.importKey, importKey), withinFilter)))[0];
+    },
 
     /** @returns {Promise<Outcome>} */
     async create(input) {
@@ -121,31 +167,26 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
     },
 
     /** @param {string} id @returns {Promise<Outcome>} */
-    async publish(id) {
-      return refreshingWebsite(await changeOne(id, async () => (await db.update(table)
-        .set({ published: sql`${table.draft}`, publishedAt: new Date(), updatedAt: new Date() })
-        .where(thisItem(id))
-        .returning())[0]));
-    },
+    publish: (id) => changeLiveCopy(id, { published: sql`${table.draft}`, publishedAt: new Date() }),
 
     /** @param {string} id @returns {Promise<Outcome>} */
-    async unpublish(id) {
-      return refreshingWebsite(await changeOne(id, async () => (await db.update(table)
-        .set({ published: null, publishedAt: null, updatedAt: new Date() })
-        .where(thisItem(id))
-        .returning())[0]));
-    },
+    unpublish: (id) => changeLiveCopy(id, { published: null, publishedAt: null }),
 
     /** @param {string} id @returns {Promise<Outcome>} */
     async remove(id) {
       const outcome = await changeOne(id, async () => (await db.delete(table).where(thisItem(id)).returning())[0]);
-      return outcome.result === 'done' && outcome.row.published === null ? outcome : refreshingWebsite(outcome);
+      return outcome.result === 'done' && outcome.row.published === null ? outcome : refreshingWebsite(outcome, outcome.result === 'done' ? [outcome.row.published] : []);
+    },
+
+    /** Removes every item in this list at once, without refreshing the website. */
+    async removeAll() {
+      await db.delete(table).where(withinFilter);
     },
 
     /**
      * Puts every item in the given order at once, so the order on the website changes immediately.
      * @param {unknown} ids
-     * @returns {Promise<{ result: 'done', website: import('./website.js').WebsiteRefresh } | { result: 'invalid', problems: Record<string, string> }>}
+     * @returns {Promise<{ result: 'done', website?: import('./website.js').WebsiteRefresh } | { result: 'invalid', problems: Record<string, string> }>}
      */
     async reorder(ids) {
       const existing = await db.select({ id: table.id }).from(table).where(withinFilter);
@@ -159,7 +200,8 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
           await tx.update(table).set({ position }).where(eq(table.id, id));
         }
       });
-      return { result: 'done', website: await website.refresh(pagesShowingIt) };
+      const refresh = await refreshPagesShowing([]);
+      return refresh ? { result: 'done', website: refresh } : { result: 'done' };
     },
   };
 }

@@ -57,6 +57,25 @@ test('the content import publishes the three existing Products with their slugs,
   assert.equal(photo.status, 200);
 });
 
+test('the content import publishes the Meerut Project at its address, with its gallery and FAQs', async () => {
+  const app = await startApp();
+
+  await app.importContent();
+  await app.importContent();
+
+  assert.deepEqual((await app.client.get('/api/public/projects')).body.projects.map(({ slug }) => slug), ['meerut']);
+  const project = (await app.client.get('/api/public/projects/meerut')).body.project;
+  assert.equal(project.status, 'Feeding in progress');
+  assert.deepEqual(project.keyFigures.map(({ value }) => value), [10000, 40, 67.5]);
+  assert.equal(project.figureTables[0].total.value, 225);
+  assert.equal(project.steps.length, 4);
+  assert.equal(project.detailImages.length, 9);
+  assert.equal(project.detailImages[3].caption, 'Digester platform during construction');
+  assert.equal(project.heroImage.id, project.coverImage.id, 'one photo shared by the hero, the cover and the gallery is imported once');
+  assert.equal(project.faqs.length, 6);
+  assert.equal(project.faqs[0].question, 'Where is the project?');
+});
+
 test('running the content import again does not bring back items Staff members removed', async () => {
   const app = await startApp();
   const superAdmin = await app.signedInSuperAdmin();

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, ImageIcon, PackagePlus, Plus, X } from 'lucide-react';
 import { PageHeader } from '@/components/AdminLayout.jsx';
+import { FaqsLink } from '@/components/FaqsLink.jsx';
 import { ImageListPicker } from '@/components/images/ImagePicker.jsx';
 import { PublishingControls, PublishingMessages, StatusBadge, usePublishableList } from '@/components/publishing.jsx';
 import { Button } from '@/components/ui/button.jsx';
@@ -90,6 +91,7 @@ function ProductCard({ list, index, staff, editable }) {
           <p className="text-sm text-muted">{productKinds[draft.kind]} · /products#{draft.slug}</p>
         </div>
         <StatusBadge status={status} />
+        <FaqsLink staff={staff} place={`product:${id}`} name={draft.name} />
         {editable && <PublishingControls list={list} index={index} name={draft.name} onEdit={() => setEditing(true)} />}
       </div>
       {draft.packSizes.length > 0 && (

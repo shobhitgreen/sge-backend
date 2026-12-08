@@ -1,32 +1,44 @@
 import { Router } from 'express';
-import { knownFaqPlace } from './faqs.js';
+import { HttpError } from '../http/errors.js';
+import { faqListForPlace } from './faqs.js';
 
 /**
  * Published content for the website. Anyone can read it, so it must never include Drafts.
- * @param {{
- *   teamMembers: import('../team/team-members.js').TeamMembers,
- *   faqs: import('../faqs/faqs.js').Faqs,
- *   products: import('../products/products.js').Products,
- * }} dependencies
+ * @param {import('../content.js').Content} content
  */
-export function publicContentRoutes({ teamMembers, faqs, products }) {
+export function publicContentRoutes({ teamMembers, faqs, products, projects }) {
   const router = Router();
   router.use((request, response, next) => {
     response.set('cache-control', 'no-store');
     next();
   });
 
+  /** @param {string} place */
+  const publishedFaqsIn = async (place) => (await faqs.find(place))?.listPublished() ?? [];
+
   router.get('/team-members', async (request, response) => {
     response.json({ teamMembers: await teamMembers.listPublished() });
   });
 
   router.get('/products', async (request, response) => {
-    response.json({ products: await products.listPublished() });
+    const published = await products.listPublished();
+    response.json({
+      products: await Promise.all(published.map(async (product) => ({ ...product, faqs: await publishedFaqsIn(`product:${product.id}`) }))),
+    });
   });
 
-  router.get('/faqs/:place', knownFaqPlace, async (request, response) => {
-    const place = /** @type {import('../faqs/faqs.js').FaqPlace} */ (request.params.place);
-    response.json({ faqs: await faqs.in(place).listPublished() });
+  router.get('/projects', async (request, response) => {
+    response.json({ projects: await projects.listPublished() });
+  });
+
+  router.get('/projects/:slug', async (request, response) => {
+    const project = await projects.findPublished(request.params.slug);
+    if (!project) throw new HttpError(404, 'not-found', 'There is no such Project.');
+    response.json({ project: { ...project, faqs: await publishedFaqsIn(`project:${project.id}`) } });
+  });
+
+  router.get('/faqs/:place', faqListForPlace(faqs), async (request, response) => {
+    response.json({ faqs: await response.locals.faqList.listPublished() });
   });
 
   return router;

@@ -5,14 +5,12 @@ import { anyAreaPermission, areaPermission, signedInStaff, superAdminOnly } from
 import { createImages } from './images/images.js';
 import { storageFromConfig } from './images/storage.js';
 import { createWebsiteNotifier } from './publishing/website.js';
+import { createContent } from './content.js';
 import { imageRoutes } from './routes/images.js';
-import { createFaqs } from './faqs/faqs.js';
 import { faqRoutes } from './routes/faqs.js';
-import { createProducts } from './products/products.js';
 import { productRoutes } from './routes/products.js';
 import { publishableRoutes } from './routes/publishable.js';
 import { publicContentRoutes } from './routes/public-content.js';
-import { createTeamMembers } from './team/team-members.js';
 import { settingsRoutes } from './routes/settings.js';
 import { staffAuthRoutes } from './routes/staff-auth.js';
 import { staffMemberRoutes } from './routes/staff-members.js';
@@ -54,19 +52,22 @@ export function createApp({ database, config }) {
   app.use('/api/admin/staff', signedIn, superAdminOnly, staffMemberRoutes({ staffMembers: createStaffMembers(database) }));
   app.use('/api/admin/images', signedIn, anyAreaPermission, imageRoutes({ images }));
   for (const area of areas) app.use(`/api/admin/${area}`, signedIn, areaPermission(area));
-  const website = createWebsiteNotifier(config.website ?? null);
-  const teamMembers = createTeamMembers({ database, images, website });
-  const faqs = createFaqs({ database, website });
-  const products = createProducts({ database, images, website });
+  const content = createContent({ database, images, website: createWebsiteNotifier(config.website ?? null) });
   app.use('/api/admin/team', publishableRoutes({
-    listFor: () => teamMembers,
+    listFor: () => content.teamMembers,
     itemName: 'teamMember',
     listName: 'teamMembers',
     notFound: 'There is no such Team Member.',
   }));
-  app.use('/api/admin/faqs', faqRoutes({ faqs }));
-  app.use('/api/admin/products', productRoutes({ products }));
-  app.use('/api/public', publicContentRoutes({ teamMembers, faqs, products }));
+  app.use('/api/admin/faqs', faqRoutes({ faqs: content.faqs }));
+  app.use('/api/admin/products', productRoutes({ products: content.products }));
+  app.use('/api/admin/projects', publishableRoutes({
+    listFor: () => content.projects,
+    itemName: 'project',
+    listName: 'projects',
+    notFound: 'There is no such Project.',
+  }));
+  app.use('/api/public', publicContentRoutes(content));
   app.use('/api', () => {
     throw new HttpError(404, 'not-found', 'There is nothing at this address.');
   });

@@ -1,17 +1,23 @@
+import { eq } from 'drizzle-orm';
+import { isUuid } from '../db/ids.js';
 import { faqs } from '../db/schema.js';
 import { createPublishableCollection } from '../publishing/collection.js';
 import { textProblem } from '../validation.js';
 import { faqPlaces, maxAnswerLength, maxQuestionLength } from './limits.js';
 
 /**
- * @typedef {keyof typeof faqPlaces} FaqPlace
+ * @typedef {keyof typeof faqPlaces} FixedFaqPlace
+ * @typedef {{ label: string, page: string, livePages: string[] }} FaqPlaceDetails
+ *   `page` is where Staff members will see the list; `livePages` are the website pages showing it now.
+ * @typedef {{ find: (id: string) => Promise<FaqPlaceDetails | null>, all: () => Promise<({ id: string } & FaqPlaceDetails)[]> }} ItemPlaces
+ *   FAQ places that belong to items of one content type, as `<type>:<id>`.
  * @typedef {{ question: string, answer: string }} FaqContent
  * @typedef {{ id: string, status: import('../publishing/collection.js').PublishStatus, draft: FaqContent, published: FaqContent | null }} Faq
  * @typedef {{ id: string } & FaqContent} PublicFaq
  */
 
-/** @param {unknown} place @returns {place is FaqPlace} */
-export const isFaqPlace = (place) => typeof place === 'string' && Object.hasOwn(faqPlaces, place);
+/** @param {unknown} place @returns {place is FixedFaqPlace} */
+const isFixedPlace = (place) => typeof place === 'string' && Object.hasOwn(faqPlaces, place);
 
 /** @param {any} input @returns {Promise<{ value: FaqContent } | { problems: Record<string, string> }>} */
 async function clean(input) {
@@ -25,18 +31,26 @@ async function clean(input) {
 }
 
 /**
- * Questions and answers, each kept in one place with its own order, saved as Drafts until published.
- * @param {{ database: import('../db/client.js').Database, website: import('../publishing/website.js').WebsiteNotifier }} dependencies
+ * Questions and answers, each kept in one place with its own order, saved as Drafts until published. The places
+ * are the Products page, the General FAQs, and each Product and Project.
+ * @param {{
+ *   database: import('../db/client.js').Database,
+ *   website: import('../publishing/website.js').WebsiteNotifier,
+ *   itemPlaces: { product: ItemPlaces, project: ItemPlaces },
+ * }} dependencies
  */
-export function createFaqs({ database: { db }, website }) {
-  /** @param {FaqPlace} place */
-  function listIn(place) {
+export function createFaqs({ database: { db }, website, itemPlaces }) {
+  /**
+   * @param {string} place
+   * @param {import('../publishing/collection.js').PagesShowingIt} pagesShowingIt
+   */
+  function listIn(place, pagesShowingIt) {
     const collection = createPublishableCollection({
       db,
       // Shares every publishable column; `place` is the extra column `within` picks the list by.
       table: /** @type {any} */ (faqs),
       clean,
-      pagesShowingIt: [faqPlaces[place].page],
+      pagesShowingIt,
       website,
       within: { key: 'place', value: place },
     });
@@ -75,12 +89,40 @@ export function createFaqs({ database: { db }, website }) {
     };
   }
 
-  const lists = /** @type {Record<FaqPlace, ReturnType<typeof listIn>>} */ (
-    Object.fromEntries(Object.keys(faqPlaces).map((place) => [place, listIn(/** @type {FaqPlace} */ (place))])));
+  /** @param {string} place @returns {{ type: 'product' | 'project', id: string } | null} */
+  function itemPlace(place) {
+    const match = /^(product|project):(.+)$/.exec(place);
+    return match && isUuid(match[2]) ? { type: /** @type {'product' | 'project'} */ (match[1]), id: match[2] } : null;
+  }
 
   return {
-    /** @param {FaqPlace} place */
-    in: (place) => lists[place],
+    /**
+     * The FAQ list for a place, or null when there is no such place.
+     * @param {string} place such as `products`, `general`, `product:<id>` or `project:<id>`
+     */
+    async find(place) {
+      if (isFixedPlace(place)) return listIn(place, [faqPlaces[place].page]);
+      const item = itemPlace(place);
+      if (!item) return null;
+      const places = itemPlaces[item.type];
+      if (!(await places.find(item.id))) return null;
+      return listIn(place, async () => (await places.find(item.id))?.livePages ?? []);
+    },
+
+    /** Every FAQ place, named for Staff members, with the website page that shows it. */
+    async listPlaces() {
+      const fixed = Object.entries(faqPlaces).map(([place, { label, page }]) => ({ place, label, page }));
+      const items = [];
+      for (const type of /** @type {const} */ (['product', 'project'])) {
+        for (const { id, label, page } of await itemPlaces[type].all()) items.push({ place: `${type}:${id}`, label, page });
+      }
+      return [...fixed, ...items];
+    },
+
+    /** Deletes every FAQ in a place, for a Product or Project that has been removed. @param {string} place */
+    async removePlace(place) {
+      await db.delete(faqs).where(eq(faqs.place, place));
+    },
   };
 }
 

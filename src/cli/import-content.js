@@ -1,16 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import { faqs as seedFaqs } from '../../content/seed/faqs.js';
 import { products as seedProducts } from '../../content/seed/products.js';
+import { projects as seedProjects } from '../../content/seed/projects.js';
 import { teamMembers as seedTeamMembers } from '../../content/seed/team.js';
 import { loadConfig } from '../server/config.js';
+import { createContent } from '../server/content.js';
 import { connect } from '../server/db/client.js';
-import { createFaqs } from '../server/faqs/faqs.js';
 import { faqPlaces } from '../server/faqs/limits.js';
 import { createImages } from '../server/images/images.js';
 import { storageFromConfig } from '../server/images/storage.js';
-import { createProducts } from '../server/products/products.js';
 import { createWebsiteNotifier } from '../server/publishing/website.js';
-import { createTeamMembers } from '../server/team/team-members.js';
 
 /**
  * Loads the content the website showed before the backend existed, as Published. Safe to run again: anything
@@ -21,19 +20,17 @@ const database = connect(config.databaseUrl);
 try {
   const images = createImages({ database, storage: storageFromConfig(config.images) });
   const website = createWebsiteNotifier(config.website);
-  const teamMembers = createTeamMembers({ database, images, website });
-  const faqs = createFaqs({ database, website });
-  const products = createProducts({ database, images, website });
+  const { teamMembers, faqs, products, projects } = createContent({ database, images, website });
   /** Website pages showing something this run added. */
   const changedPages = new Set();
 
   /**
    * @param {string} label
-   * @param {string} page
+   * @param {string[]} pages
    * @param {{ key: string }[]} items
    * @param {(item: any) => Promise<{ result: 'added' | 'kept' } | { result: 'invalid', problems: Record<string, string> }>} importOne
    */
-  async function importAll(label, page, items, importOne) {
+  async function importAll(label, pages, items, importOne) {
     let added = 0;
     for (const item of items) {
       const outcome = await importOne(item);
@@ -41,20 +38,39 @@ try {
       if (outcome.result === 'added') added++;
     }
     console.log(`${label}: ${added} added, ${items.length - added} already imported.`);
-    if (added) changedPages.add(page);
+    if (added) for (const page of pages) changedPages.add(page);
   }
 
-  await importAll('Team Members', '/about', seedTeamMembers, async ({ key, name, role, photo }) => {
+  /** @param {{ file: string, alt: string }} image a file in `content/seed/projects/`, which several Projects may share */
+  const projectImageId = async ({ file, alt }) => (await importImage(images, `projects/images/${file}`, `projects/${file}`, alt)).id;
+  /** @param {string} place */
+  const faqList = async (place) => /** @type {NonNullable<Awaited<ReturnType<typeof faqs.find>>>} */ (await faqs.find(place));
+
+  await importAll('Team Members', ['/about'], seedTeamMembers, async ({ key, name, role, photo }) => {
     const imageId = photo ? (await importImage(images, `${key}/photo`, `team/${photo}`, `Portrait of ${name}`)).id : null;
     return teamMembers.importPublished(key, { name, role, imageId });
   });
-  await importAll('Products', '/products', seedProducts, async ({ key, image, content }) => {
+  await importAll('Products', ['/products'], seedProducts, async ({ key, image, content }) => {
     const { id } = await importImage(images, `${key}/image`, `products/${image.file}`, image.alt);
     return products.importPublished(key, { ...content, imageIds: [id] });
   });
+  await importAll('Projects', ['/', '/projects', '/about', '/contact', ...seedProjects.map(({ content }) => `/projects/${content.slug}`)], seedProjects,
+    async ({ key, heroImage, coverImage, detailImages, content }) => projects.importPublished(key, {
+      ...content,
+      heroImageId: await projectImageId(heroImage),
+      coverImageId: await projectImageId(coverImage),
+      detailImages: await Promise.all(detailImages.map(async ({ file, alt, caption }) => ({ imageId: await projectImageId({ file, alt }), caption }))),
+    }));
   for (const [place, { label, page }] of Object.entries(faqPlaces)) {
-    await importAll(`${label} FAQs`, page, seedFaqs[place], ({ key, question, answer }) => (
-      faqs.in(/** @type {import('../server/faqs/faqs.js').FaqPlace} */ (place)).importPublished(key, { question, answer })));
+    const list = await faqList(place);
+    await importAll(`${label} FAQs`, [page], seedFaqs[place], ({ key, question, answer }) => list.importPublished(key, { question, answer }));
+  }
+  for (const { key, content, faqs: projectFaqs } of seedProjects) {
+    const id = await projects.importedId(key);
+    if (!id) continue;
+    const list = await faqList(`project:${id}`);
+    await importAll(`Project: ${content.title} FAQs`, [`/projects/${content.slug}`], projectFaqs, ({ key: faqKey, question, answer }) => (
+      list.importPublished(faqKey, { question, answer })));
   }
 
   if (changedPages.size) console.log(`Asking the website to refresh: ${await website.refresh([...changedPages])}.`);
