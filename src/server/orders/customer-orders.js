@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { cartForCheckout, clearCart, withCartWrite } from '../cart/cart.js';
 import { addressForCheckout } from '../customers/delivery-addresses.js';
 import { orders } from '../db/schema.js';
 import { HttpError } from '../http/errors.js';
 import { deliveryAddressVersion } from './checkout-input.js';
+import { recordOrderStatus } from './order-history.js';
 
 export const paymentMethod = 'cash-on-delivery';
-const orderNumberPattern = /^SGE-[1-9][0-9]{0,18}$/;
-const customerOrderFields = {
+export const orderNumberPattern = /^SGE-[1-9][0-9]{0,18}$/;
+export const customerOrderFields = {
   orderNumber: orders.orderNumber, status: orders.status, paymentMethod: orders.paymentMethod,
   lines: orders.lines, deliveryAddress: orders.deliveryAddress, totalPaise: orders.totalPaise,
   cancellationReason: orders.cancellationReason, cancelledAt: orders.cancelledAt, placedAt: orders.placedAt,
@@ -18,7 +19,7 @@ const customerOrderFields = {
 /** @typedef {Pick<typeof orders.$inferSelect, keyof typeof customerOrderFields>} OrderDetails */
 
 /** @param {OrderDetails} order */
-const toOrder = (order) => ({ ...order, currency: 'INR', priceLabel: 'Inclusive of GST' });
+export const toOrder = (order) => ({ ...order, currency: 'INR', priceLabel: 'Inclusive of GST' });
 
 /** @param {import('../db/client.js').Database} database */
 export function createCustomerOrders({ db }) {
@@ -42,8 +43,8 @@ export function createCustomerOrders({ db }) {
 
     find,
 
-    /** @param {string} customerId @param {CheckoutInput} input */
-    place(customerId, { requestId, cartVersion, delivery }) {
+    /** @param {{ id: string, name: string }} customer @param {CheckoutInput} input */
+    place({ id: customerId, name }, { requestId, cartVersion, delivery }) {
       const requestHash = createHash('sha256').update(JSON.stringify({ cartVersion, delivery })).digest('hex');
       return withCartWrite(db, customerId, async (tx) => {
         const [existing] = await tx.select({ order: customerOrderFields, requestHash: orders.checkoutRequestHash }).from(orders)
@@ -59,26 +60,33 @@ export function createCustomerOrders({ db }) {
         if ('addressVersion' in delivery && deliveryAddressVersion(deliveryAddress) !== delivery.addressVersion) {
           throw new HttpError(409, 'address-changed', 'The saved delivery address changed. Review it and try again.');
         }
-        const [order] = await tx.insert(orders).values({
+        const [created] = await tx.insert(orders).values({
           customerId, checkoutRequestId: requestId, checkoutRequestHash: requestHash, deliveryAddress,
           paymentMethod, lines: snapshot.lines, totalPaise: snapshot.totalPaise,
-        }).returning(customerOrderFields);
+        }).returning({ id: orders.id, ...customerOrderFields });
+        const { id, ...order } = created;
+        await recordOrderStatus(tx, id, 'placed', { type: 'customer', id: customerId, name }, order.placedAt);
         await clearCart(tx, customerId);
         return { order: toOrder(order), replayed: false };
       });
     },
 
-    /** @param {string} customerId @param {string} orderNumber @param {string | null} reason */
-    async cancel(customerId, orderNumber, reason) {
+    /** @param {{ id: string, name: string }} customer @param {string} orderNumber @param {string | null} reason */
+    async cancel({ id: customerId, name }, orderNumber, reason) {
       if (!orderNumberPattern.test(orderNumber)) return null;
-      const now = new Date();
-      const [cancelled] = await db.update(orders)
-        .set({ status: 'cancelled', cancellationReason: reason, cancelledAt: now, updatedAt: now })
-        .where(and(owned(customerId, orderNumber), inArray(orders.status, ['placed', 'confirmed'])))
-        .returning(customerOrderFields);
-      if (cancelled) return toOrder(cancelled);
-      if (await find(customerId, orderNumber)) throw new HttpError(409, 'order-not-cancellable', 'Only Placed or Confirmed Orders can be cancelled.');
-      return null;
+      return db.transaction(async (tx) => {
+        const [current] = await tx.select({ id: orders.id, status: orders.status }).from(orders)
+          .where(owned(customerId, orderNumber)).for('update');
+        if (!current) return null;
+        if (current.status !== 'placed' && current.status !== 'confirmed') {
+          throw new HttpError(409, 'order-not-cancellable', 'Only Placed or Confirmed Orders can be cancelled.');
+        }
+        const now = new Date();
+        const [cancelled] = await tx.update(orders).set({ status: 'cancelled', cancellationReason: reason, cancelledAt: now, updatedAt: now })
+          .where(eq(orders.id, current.id)).returning(customerOrderFields);
+        await recordOrderStatus(tx, current.id, 'cancelled', { type: 'customer', id: customerId, name }, now, reason);
+        return toOrder(cancelled);
+      });
     },
   };
 }

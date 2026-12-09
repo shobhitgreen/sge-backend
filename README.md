@@ -87,6 +87,19 @@ These endpoints require a Customer session. Checkout accepts either a saved addr
 
 Retry an uncertain placement with the same request body. A successful retry returns the existing Order. If the reviewed Cart or saved address changed, fetch Checkout again for the Customer to review. If the published catalog changed, Checkout returns HTTP 409 with `error.details.changes` and keeps the Cart. Customers can remove and re-add a line to accept the current Product details and price.
 
+### Staff Orders API
+
+| Method and path | Request or purpose |
+| --- | --- |
+| `GET /api/admin/orders` | Optional filters `status`, `q` (Order number or Customer), and `page` |
+| `GET /api/admin/orders/:orderNumber` | Read Order details, status history, and internal notes |
+| `PUT /api/admin/orders/:orderNumber/status` | Set `status`; supply `reason` when cancelling |
+| `POST /api/admin/orders/:orderNumber/notes` | Add an internal note with `text` |
+
+Reads require Orders view Permission and changes require Orders edit Permission. Staff can advance Placed to Confirmed, then Shipped, then Delivered. Cancellation requires a Customer-visible reason and is available from Placed, Confirmed, or Shipped.
+
+When upgrading from a release before Staff Orders, stop the previous backend and let in-flight requests finish before running `npm run db:migrate`. Start the new backend after it completes. The migration adds status history for existing Orders and their recorded cancellations.
+
 ## Tests
 
 Tests check behavior through the HTTP API and CLI. Test fixtures can set states like an expired session in a temporary database. The harness creates temporary PostgreSQL databases, runs migrations, starts the app on a random port, and drops the databases afterwards. Tests need the server in `DATABASE_URL` (or `TEST_DATABASE_URL`) to be running and to allow creating databases.

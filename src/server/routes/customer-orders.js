@@ -26,7 +26,7 @@ export function checkoutRoutes({ orders, addresses, cart }) {
   });
 
   router.post('/', async (request, response) => {
-    const { order, replayed } = await orders.place(response.locals.customer.id, checkoutInput(request.body));
+    const { order, replayed } = await orders.place(response.locals.customer, checkoutInput(request.body));
     response.status(replayed ? 200 : 201).json({ order });
   });
   return router;
@@ -47,7 +47,7 @@ export function customerOrderRoutes(orders) {
   });
 
   router.post('/:orderNumber/cancel', async (request, response) => {
-    const order = await orders.cancel(response.locals.customer.id, request.params.orderNumber, cancellationReason(request.body?.reason));
+    const order = await orders.cancel(response.locals.customer, request.params.orderNumber, cancellationReason(request.body?.reason));
     if (!order) throw orderNotFound();
     response.json({ order });
   });

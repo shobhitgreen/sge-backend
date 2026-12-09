@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { bigint, boolean, check, index, integer, jsonb, pgEnum, pgSequence, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { orderStatuses } from '../orders/status.js';
 
 export const staff = pgTable('staff', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -164,7 +165,7 @@ export const cartMerges = pgTable('cart_merges', {
   primaryKey({ columns: [table.customerId, table.mergeId] }),
 ]);
 
-export const orderStatus = pgEnum('order_status', ['placed', 'confirmed', 'shipped', 'delivered', 'cancelled']);
+export const orderStatus = pgEnum('order_status', orderStatuses);
 export const orderNumberSequence = pgSequence('order_number_seq');
 
 export const orders = pgTable('orders', {
@@ -188,4 +189,29 @@ export const orders = pgTable('orders', {
   uniqueIndex('orders_customer_checkout_request_unique').on(table.customerId, table.checkoutRequestId),
   index('orders_customer_placed_at_index').on(table.customerId, table.placedAt),
   check('orders_positive_total', sql`${table.totalPaise} > 0`),
+]);
+
+export const orderStatusHistory = pgTable('order_status_history', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  orderId: uuid('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+  status: orderStatus('status').notNull(),
+  actorType: text('actor_type', { enum: ['customer', 'staff'] }).notNull(),
+  actorId: uuid('actor_id').notNull(),
+  actorName: text('actor_name').notNull(),
+  reason: text('reason'),
+  changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('order_status_history_order_id_index').on(table.orderId, table.id),
+  check('order_status_history_actor_type', sql`${table.actorType} in ('customer', 'staff')`),
+]);
+
+export const orderNotes = pgTable('order_notes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+  staffId: uuid('staff_id').notNull().references(() => staff.id, { onDelete: 'restrict' }),
+  staffName: text('staff_name').notNull(),
+  text: text('text').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('order_notes_order_id_index').on(table.orderId, table.createdAt),
 ]);

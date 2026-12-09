@@ -11,6 +11,7 @@ import { storageFromConfig } from './images/storage.js';
 import { createWebsiteNotifier } from './publishing/website.js';
 import { createContent } from './content.js';
 import { createCustomerOrders } from './orders/customer-orders.js';
+import { createStaffOrders } from './orders/staff-orders.js';
 import { customerRoutes } from './routes/customers.js';
 import { imageRoutes } from './routes/images.js';
 import { faqRoutes } from './routes/faqs.js';
@@ -21,6 +22,7 @@ import { settingsRoutes } from './routes/settings.js';
 import { staffAuthRoutes } from './routes/staff-auth.js';
 import { staffCustomerRoutes } from './routes/staff-customers.js';
 import { staffMemberRoutes } from './routes/staff-members.js';
+import { staffOrderRoutes } from './routes/staff-orders.js';
 import { createStaffAuth } from './staff/staff-auth.js';
 import { createStaffMembers } from './staff/staff-members.js';
 import { areas } from './staff/permissions.js';
@@ -69,6 +71,7 @@ export function createApp({ database, config }) {
   app.use('/api/admin/images', signedIn, anyAreaPermission, imageRoutes({ images }));
   for (const area of areas) app.use(`/api/admin/${area}`, signedIn, areaPermission(area));
   app.use('/api/admin/customers', staffCustomerRoutes({ customers: createStaffCustomers(database), addresses, orders }));
+  app.use('/api/admin/orders', staffOrderRoutes(createStaffOrders(database)));
   const content = createContent({ database, images, website: createWebsiteNotifier(config.website ?? null) });
   app.use('/api/admin/team', publishableRoutes({
     listFor: () => content.teamMembers,
