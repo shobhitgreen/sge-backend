@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { sql } from 'drizzle-orm';
 import pg from 'pg';
 import { createApp } from '../src/server/app.js';
 import { connect } from '../src/server/db/client.js';
@@ -77,6 +78,10 @@ export async function startApp(options = {}) {
       WEBSITE_URL: '',
       WEBSITE_REVALIDATE_SECRET: '',
     }),
+    /** Sets up deactivation before the Staff management feature exists. Assertions still use HTTP. */
+    deactivateCustomer: (id) => database.db.execute(sql`update customers set deactivated_at = now() where id = ${id}`),
+    /** Advances an existing session past its expiry without waiting a day. */
+    expireCustomerSessions: (id) => database.db.execute(sql`update customer_sessions set expires_at = now() - interval '1 day' where customer_id = ${id}`),
     /** Creates the Super Admin with the setup command and returns a client logged in as them. */
     signedInSuperAdmin,
     /** Has the Super Admin create `priya`, then returns clients logged in as each of them. */

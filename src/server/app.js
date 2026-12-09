@@ -1,4 +1,6 @@
 import express from 'express';
+import { createCustomers } from './customers/customers.js';
+import { createDeliveryAddresses } from './customers/delivery-addresses.js';
 import { errorHandler, HttpError } from './http/errors.js';
 import { originCheck } from './http/origin-check.js';
 import { anyAreaPermission, areaPermission, signedInStaff, superAdminOnly } from './http/admin-guards.js';
@@ -6,6 +8,7 @@ import { createImages } from './images/images.js';
 import { storageFromConfig } from './images/storage.js';
 import { createWebsiteNotifier } from './publishing/website.js';
 import { createContent } from './content.js';
+import { customerRoutes } from './routes/customers.js';
 import { imageRoutes } from './routes/images.js';
 import { faqRoutes } from './routes/faqs.js';
 import { productRoutes } from './routes/products.js';
@@ -47,6 +50,11 @@ export function createApp({ database, config }) {
   const staffAuth = createStaffAuth(database);
   const signedIn = signedInStaff(staffAuth);
   const images = createImages({ database, storage: storageFromConfig(config.images) });
+  app.use('/api/customer', customerRoutes({
+    customers: createCustomers(database),
+    addresses: createDeliveryAddresses(database),
+    secureCookies: config.appOrigin.startsWith('https:'),
+  }));
   app.use('/api/admin/auth', staffAuthRoutes({ staffAuth, signedIn, secureCookies: config.appOrigin.startsWith('https:') }));
   app.use('/api/admin/settings', signedIn, settingsRoutes({ staffAuth }));
   app.use('/api/admin/staff', signedIn, superAdminOnly, staffMemberRoutes({ staffMembers: createStaffMembers(database) }));

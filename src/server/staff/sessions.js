@@ -1,9 +1,7 @@
-import { createHash } from 'node:crypto';
 import { and, isNull } from 'drizzle-orm';
 import { staffSessions } from '../db/schema.js';
 
-/** @param {string} token */
-export const hashToken = (token) => createHash('sha256').update(token).digest('base64url');
+export { hashToken } from '../auth/tokens.js';
 
 /**
  * Ends the matching Staff sessions that are still open.

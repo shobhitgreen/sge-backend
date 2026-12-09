@@ -41,9 +41,25 @@ Content is saved as a Draft; the website only shows what has been published. The
 
 `GET /api/public/albums` returns Albums for Published Projects in Project order, followed by Published custom Albums in Gallery order. Each photo contains its caption, alt text on the image, and the image sizes and URLs. Use the Gallery area in the admin panel to manage custom Albums.
 
+## Customer API
+
+All paths below are under `/api/customer`. Write requests use the application's configured origin. Login sets an HTTP-only Customer cookie scoped to these routes. Use `keepLoggedIn: true` for a 30-day session. The default is one day.
+
+| Method and path | Request or purpose |
+| --- | --- |
+| `POST /auth/signup` | `name`, `email`, `phone`, `password` |
+| `POST /auth/login` | `email`, `password`, optional `keepLoggedIn` |
+| `GET /auth/me`, `POST /auth/logout` | Read or end the current Customer session |
+| `PUT /profile` | `name`, `phone` |
+| `PUT /profile/password` | `currentPassword`, `newPassword` |
+| `GET /addresses`, `POST /addresses` | List or save a delivery address |
+| `PUT /addresses/:id`, `DELETE /addresses/:id` | Edit or delete a saved delivery address |
+
+Delivery addresses use `recipientName`, `line1`, optional `line2`, `city`, `state`, and `pinCode`. Send phone numbers and PIN codes as strings.
+
 ## Tests
 
-Tests exercise the app only through its HTTP API and its commands, never through internal modules. Each test file creates its own temporary PostgreSQL database, runs the migrations, starts the app on a random port and drops the database afterwards, so tests never touch your data. They need the server in `DATABASE_URL` (or `TEST_DATABASE_URL`) to be running and to allow creating databases.
+Tests check behavior through the HTTP API and CLI. Test fixtures can set states like an expired session in a temporary database. The harness creates temporary PostgreSQL databases, runs migrations, starts the app on a random port, and drops the databases afterwards. Tests need the server in `DATABASE_URL` (or `TEST_DATABASE_URL`) to be running and to allow creating databases.
 
 ## Production
 

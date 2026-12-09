@@ -6,6 +6,7 @@
 export function createAttemptLimiter({ maxFailures, windowMs }) {
   /** @type {Map<string, number[]>} */
   const failures = new Map();
+  let nextSweep = Date.now() + windowMs;
 
   /** @param {string} key */
   const recent = (key) => {
@@ -21,7 +22,12 @@ export function createAttemptLimiter({ maxFailures, windowMs }) {
     isBlocked: (key) => recent(key).length >= maxFailures,
     /** @param {string} key */
     recordFailure(key) {
-      failures.set(key, [...recent(key), Date.now()]);
+      const now = Date.now();
+      if (now >= nextSweep) {
+        for (const recordedKey of failures.keys()) recent(recordedKey);
+        nextSweep = now + windowMs;
+      }
+      failures.set(key, [...recent(key), now]);
     },
     /** @param {string} key */
     clear(key) {

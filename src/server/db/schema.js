@@ -99,3 +99,42 @@ export const staffSessions = pgTable('staff_sessions', {
   uniqueIndex('staff_sessions_token_hash_unique').on(table.tokenHash),
   index('staff_sessions_staff_id_index').on(table.staffId),
 ]);
+
+export const customers = pgTable('customers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  email: text('email').notNull(),
+  phone: text('phone').notNull(),
+  passwordHash: text('password_hash').notNull(),
+  deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('customers_email_unique').on(table.email),
+]);
+
+export const customerSessions = pgTable('customer_sessions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  customerId: uuid('customer_id').notNull().references(() => customers.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('customer_sessions_token_hash_unique').on(table.tokenHash),
+  index('customer_sessions_customer_id_index').on(table.customerId),
+]);
+
+export const deliveryAddresses = pgTable('delivery_addresses', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  customerId: uuid('customer_id').notNull().references(() => customers.id, { onDelete: 'cascade' }),
+  recipientName: text('recipient_name').notNull(),
+  line1: text('line_1').notNull(),
+  line2: text('line_2').notNull().default(''),
+  city: text('city').notNull(),
+  state: text('state').notNull(),
+  pinCode: text('pin_code').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('delivery_addresses_customer_id_index').on(table.customerId),
+]);
