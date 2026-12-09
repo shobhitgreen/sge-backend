@@ -11,6 +11,7 @@ import { formErrors } from '@/lib/form-errors';
 import { Link } from '@/lib/route.jsx';
 import { moved } from '@/lib/utils';
 import { slugFromText } from '../../server/publishing/slugs.js';
+import { BlogCommentsPage } from './BlogCommentsPage.jsx';
 
 const root = '/admin/blog';
 const kinds = {
@@ -19,6 +20,16 @@ const kinds = {
 
 export function BlogPage({ staff, detail }) {
   const editable = canEdit(staff, 'blog');
+  if (detail === 'comments' || detail?.startsWith('comments/')) {
+    if (!editable) return <FormAlert>You don’t have Permission to moderate Comments.</FormAlert>;
+    const requested = detail.split('/')[1];
+    const status = requested === 'approved' || requested === 'rejected' ? requested : 'pending';
+    return <BlogCommentsPage key={status} status={status} />;
+  }
+  return <BlogPosts staff={staff} detail={detail} editable={editable} />;
+}
+
+function BlogPosts({ staff, detail, editable }) {
   const [categories, setCategories] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -93,6 +104,7 @@ function Posts({ categories, staff, editable }) {
     <>
       <PageHeader title="Blog">
         <Link href="/blog/categories" className="text-sm font-semibold underline">Categories</Link>
+        {editable && <Link href="/blog/comments" className="text-sm font-semibold underline">Moderate Comments</Link>}
         {editable && list.items && categories.length > 0 && editing === null && <Button onClick={() => setEditing('new')}>Add Blog Post</Button>}
       </PageHeader>
       <PublishingMessages list={list} />

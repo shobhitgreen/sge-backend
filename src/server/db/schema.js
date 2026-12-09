@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { bigint, boolean, check, index, integer, jsonb, pgEnum, pgSequence, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { commentStatuses } from '../blog/comment-statuses.js';
 import { orderStatuses } from '../orders/status.js';
 
 export const staff = pgTable('staff', {
@@ -135,6 +136,30 @@ export const customers = pgTable('customers', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex('customers_email_unique').on(table.email),
+]);
+
+export const commentStatus = pgEnum('blog_comment_status', commentStatuses);
+
+export const blogComments = pgTable('blog_comments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  postId: uuid('post_id').notNull().references(() => blogPosts.id, { onDelete: 'cascade' }),
+  customerId: uuid('customer_id').notNull().references(() => customers.id, { onDelete: 'cascade' }),
+  text: text('text').notNull(),
+  status: commentStatus('status').notNull().default('pending'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('blog_comments_post_status_index').on(table.postId, table.status, table.createdAt, table.id),
+  index('blog_comments_customer_post_index').on(table.customerId, table.postId),
+  index('blog_comments_moderation_index').on(table.status, table.createdAt, table.id),
+]);
+
+export const blogCommentReplies = pgTable('blog_comment_replies', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  commentId: uuid('comment_id').notNull().references(() => blogComments.id, { onDelete: 'cascade' }),
+  text: text('text').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('blog_comment_replies_comment_index').on(table.commentId, table.createdAt, table.id),
 ]);
 
 export const customerSessions = pgTable('customer_sessions', {

@@ -5,8 +5,9 @@ import { slugFormProblem } from '../publishing/slugs.js';
 /**
  * Published content for the website. Anyone can read it, so it must never include Drafts.
  * @param {import('../content.js').Content} content
+ * @param {import('../blog/comments.js').BlogComments} blogComments
  */
-export function publicContentRoutes({ teamMembers, faqs, products, projects, albums, blog }) {
+export function publicContentRoutes({ teamMembers, faqs, products, projects, albums, blog }, blogComments) {
   const router = Router();
   router.use((request, response, next) => {
     response.set('cache-control', 'no-store');
@@ -61,7 +62,7 @@ export function publicContentRoutes({ teamMembers, faqs, products, projects, alb
   router.get('/blog/:slug', async (request, response) => {
     const post = await blog.posts.findPublished(request.params.slug);
     if (!post) throw new HttpError(404, 'not-found', 'There is no such Blog Post.');
-    response.json({ post });
+    response.json({ post: { ...post, comments: await blogComments.listPublic(post.id) } });
   });
 
   return router;
