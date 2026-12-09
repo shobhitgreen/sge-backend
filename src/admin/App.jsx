@@ -4,6 +4,7 @@ import { api } from '@/lib/api';
 import { areas } from '@/lib/areas';
 import { useRoute } from '@/lib/route.jsx';
 import { AreaPage } from '@/pages/AreaPage.jsx';
+import { CustomersPage } from '@/pages/CustomersPage.jsx';
 import { Dashboard } from '@/pages/Dashboard.jsx';
 import { FaqsPage } from '@/pages/FaqsPage.jsx';
 import { GalleryPage } from '@/pages/GalleryPage.jsx';
@@ -19,7 +20,8 @@ import { TeamPage } from '@/pages/TeamPage.jsx';
  * Areas that have their own screen; the rest show a placeholder until they are built. Each gets the Staff member and
  * `detail`, the rest of the address after the area, such as the FAQ place in `/faqs/general`.
  */
-const areaPages = { products: ProductsPage, projects: ProjectsPage, gallery: GalleryPage, team: TeamPage, faqs: FaqsPage };
+const areaPages = { customers: CustomersPage, products: ProductsPage, projects: ProjectsPage, gallery: GalleryPage, team: TeamPage, faqs: FaqsPage };
+const implementedAreas = new Set(Object.keys(areaPages));
 
 export function App() {
   const [session, setSession] = useState({ status: 'loading' });
@@ -40,11 +42,11 @@ export function App() {
 
   const { staff } = session;
   const [page, ...detailParts] = requested.split('/');
-  const route = menuFor(staff).some((item) => item.id === page) ? page : 'dashboard';
+  const route = menuFor(staff, implementedAreas).some((item) => item.id === page) ? page : 'dashboard';
   const detail = route === page ? detailParts.join('/') : '';
   const area = areas.find((candidate) => candidate.id === route);
   return (
-    <AdminLayout staff={staff} route={route} onSignedOut={() => setSession({ status: 'signed-out' })}>
+    <AdminLayout staff={staff} route={route} implementedAreas={implementedAreas} onSignedOut={() => setSession({ status: 'signed-out' })}>
       {route === 'dashboard' && <Dashboard staff={staff} />}
       {area && (areaPages[area.id] ? createElement(areaPages[area.id], { staff, detail }) : <AreaPage key={area.id} staff={staff} area={area} />)}
       {route === 'images' && <ImagesPage staff={staff} />}

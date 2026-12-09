@@ -9,7 +9,7 @@ import { customers, customerSessions } from '../db/schema.js';
 
 const daySeconds = 86_400;
 const lockoutMinutes = 15;
-const customerFields = { id: customers.id, name: customers.name, email: customers.email, phone: customers.phone };
+export const customerFields = { id: customers.id, name: customers.name, email: customers.email, phone: customers.phone };
 const credentials = { id: customers.id, passwordHash: customers.passwordHash, deactivatedAt: customers.deactivatedAt };
 export const customerRetryMessage = `Too many failed attempts. Wait ${lockoutMinutes} minutes and try again.`;
 

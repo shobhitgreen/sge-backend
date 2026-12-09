@@ -1,6 +1,7 @@
 import express from 'express';
 import { createCustomers } from './customers/customers.js';
 import { createDeliveryAddresses } from './customers/delivery-addresses.js';
+import { createStaffCustomers } from './customers/staff-customers.js';
 import { errorHandler, HttpError } from './http/errors.js';
 import { originCheck } from './http/origin-check.js';
 import { anyAreaPermission, areaPermission, signedInStaff, superAdminOnly } from './http/admin-guards.js';
@@ -16,6 +17,7 @@ import { publishableRoutes } from './routes/publishable.js';
 import { publicContentRoutes } from './routes/public-content.js';
 import { settingsRoutes } from './routes/settings.js';
 import { staffAuthRoutes } from './routes/staff-auth.js';
+import { staffCustomerRoutes } from './routes/staff-customers.js';
 import { staffMemberRoutes } from './routes/staff-members.js';
 import { createStaffAuth } from './staff/staff-auth.js';
 import { createStaffMembers } from './staff/staff-members.js';
@@ -50,9 +52,10 @@ export function createApp({ database, config }) {
   const staffAuth = createStaffAuth(database);
   const signedIn = signedInStaff(staffAuth);
   const images = createImages({ database, storage: storageFromConfig(config.images) });
+  const addresses = createDeliveryAddresses(database);
   app.use('/api/customer', customerRoutes({
     customers: createCustomers(database),
-    addresses: createDeliveryAddresses(database),
+    addresses,
     secureCookies: config.appOrigin.startsWith('https:'),
   }));
   app.use('/api/admin/auth', staffAuthRoutes({ staffAuth, signedIn, secureCookies: config.appOrigin.startsWith('https:') }));
@@ -60,6 +63,7 @@ export function createApp({ database, config }) {
   app.use('/api/admin/staff', signedIn, superAdminOnly, staffMemberRoutes({ staffMembers: createStaffMembers(database) }));
   app.use('/api/admin/images', signedIn, anyAreaPermission, imageRoutes({ images }));
   for (const area of areas) app.use(`/api/admin/${area}`, signedIn, areaPermission(area));
+  app.use('/api/admin/customers', staffCustomerRoutes({ customers: createStaffCustomers(database), addresses }));
   const content = createContent({ database, images, website: createWebsiteNotifier(config.website ?? null) });
   app.use('/api/admin/team', publishableRoutes({
     listFor: () => content.teamMembers,
