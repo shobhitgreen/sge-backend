@@ -3,6 +3,7 @@ import { customerPasswordProblem, customerProfile, customerSignup, deliveryAddre
 import { customerRetryMessage } from '../customers/customers.js';
 import { customerCookie, readCookie } from '../http/cookies.js';
 import { HttpError } from '../http/errors.js';
+import { cartRoutes } from './cart.js';
 
 const notSignedIn = () => new HttpError(401, 'not-signed-in', 'Log in to continue.');
 const limited = () => new HttpError(429, 'too-many-attempts', customerRetryMessage);
@@ -11,9 +12,10 @@ const addressNotFound = () => new HttpError(404, 'not-found', 'There is no such 
 /** @param {{
  *   customers: ReturnType<typeof import('../customers/customers.js').createCustomers>,
  *   addresses: ReturnType<typeof import('../customers/delivery-addresses.js').createDeliveryAddresses>,
+ *   cart: ReturnType<typeof import('../cart/cart.js').createCart>,
  *   secureCookies: boolean,
  * }} dependencies */
-export function customerRoutes({ customers, addresses, secureCookies }) {
+export function customerRoutes({ customers, addresses, cart, secureCookies }) {
   const router = Router();
   const cookieOptions = { httpOnly: true, sameSite: /** @type {const} */ ('strict'), secure: secureCookies, path: '/api/customer' };
   router.use((request, response, next) => {
@@ -61,6 +63,7 @@ export function customerRoutes({ customers, addresses, secureCookies }) {
   };
 
   router.get('/auth/me', signedIn, (request, response) => response.json({ customer: response.locals.customer }));
+  router.use('/cart', signedIn, cartRoutes(cart));
 
   router.put('/profile', signedIn, async (request, response) => {
     const profile = customerProfile(request.body ?? {});

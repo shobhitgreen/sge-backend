@@ -190,9 +190,11 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
         && new Set(ids).size === ids.length
         && existing.every(({ id }) => ids.includes(id));
       if (!sameItems) return { result: 'invalid', problems: { ids: 'Send every item exactly once, in the new order.' } };
+      const positions = new Map(/** @type {string[]} */ (ids).map((id, position) => [id, position]));
       await db.transaction(async (tx) => {
-        for (const [position, id] of /** @type {string[]} */ (ids).entries()) {
-          await tx.update(table).set({ position }).where(eq(table.id, id));
+        // Lock rows in ID order, as Cart merges do for Products.
+        for (const id of [...positions.keys()].sort()) {
+          await tx.update(table).set({ position: positions.get(id) }).where(eq(table.id, id));
         }
       });
       const refresh = await refreshPagesShowing([]);

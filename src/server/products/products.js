@@ -72,11 +72,12 @@ function cleanPackSizes(input, kind) {
     }
     const outOfStock = packSize.outOfStock ?? false;
     if (typeof outOfStock !== 'boolean') return { problem: `${which}: say whether it is Out of stock.` };
-    packSizes.push({ id: isUuid(packSize.id) ? packSize.id : randomUUID(), label: packSize.label.trim(), pricePaise, outOfStock });
+    const id = typeof packSize.id === 'string' && packSize.id.length === 36 && isUuid(packSize.id) ? packSize.id : randomUUID();
+    packSizes.push({ id, label: packSize.label.trim(), pricePaise, outOfStock });
   }
   const labels = new Set(packSizes.map(({ label }) => label.toLowerCase()));
   if (labels.size < packSizes.length) return { problem: 'Give each Pack size a different label.' };
-  if (new Set(packSizes.map(({ id }) => id)).size < packSizes.length) return { problem: 'Each Pack size can appear only once.' };
+  if (new Set(packSizes.map(({ id }) => id.toLowerCase())).size < packSizes.length) return { problem: 'Each Pack size can appear only once.' };
   return { value: packSizes };
 }
 

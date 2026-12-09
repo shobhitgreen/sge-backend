@@ -1,4 +1,5 @@
 import express from 'express';
+import { createCart } from './cart/cart.js';
 import { createCustomers } from './customers/customers.js';
 import { createDeliveryAddresses } from './customers/delivery-addresses.js';
 import { createStaffCustomers } from './customers/staff-customers.js';
@@ -56,6 +57,7 @@ export function createApp({ database, config }) {
   app.use('/api/customer', customerRoutes({
     customers: createCustomers(database),
     addresses,
+    cart: createCart(database),
     secureCookies: config.appOrigin.startsWith('https:'),
   }));
   app.use('/api/admin/auth', staffAuthRoutes({ staffAuth, signedIn, secureCookies: config.appOrigin.startsWith('https:') }));

@@ -57,6 +57,22 @@ All paths below are under `/api/customer`. Write requests use the application's 
 
 Delivery addresses use `recipientName`, `line1`, optional `line2`, `city`, `state`, and `pinCode`. Send phone numbers and PIN codes as strings.
 
+### Cart API
+
+These endpoints require a Customer session and return the Customer's saved Cart.
+
+| Method and path | Request or purpose |
+| --- | --- |
+| `GET /api/customer/cart` | Read the saved Cart |
+| `POST /api/customer/cart/items` | Add `quantity` for a `productId` and `packSizeId` |
+| `PUT /api/customer/cart/items/:productId/:packSizeId` | Set a line to `quantity` |
+| `DELETE /api/customer/cart/items/:productId/:packSizeId` | Remove a line |
+| `POST /api/customer/cart/merge` | Send a `mergeId` UUID and a guest `items` list after login |
+
+After a merge, keep any `rejected` lines in the guest Cart. Retry a request with the same merge ID and items to avoid adding quantities twice. Use a new ID if the items change or the Customer retries rejected lines after resolving them. Carts support up to 100 distinct lines and 999 units per Pack size.
+
+Totals use whole paise and carry the label “Inclusive of GST”. The Cart keeps each line's saved unit price so Checkout can detect price changes. Each line also reports its current availability and the Pack size's current published price, when one exists.
+
 ## Tests
 
 Tests check behavior through the HTTP API and CLI. Test fixtures can set states like an expired session in a temporary database. The harness creates temporary PostgreSQL databases, runs migrations, starts the app on a random port, and drops the databases afterwards. Tests need the server in `DATABASE_URL` (or `TEST_DATABASE_URL`) to be running and to allow creating databases.

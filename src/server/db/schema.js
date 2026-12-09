@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 export const staff = pgTable('staff', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -137,4 +137,29 @@ export const deliveryAddresses = pgTable('delivery_addresses', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index('delivery_addresses_customer_id_index').on(table.customerId),
+]);
+
+export const cartItems = pgTable('cart_items', {
+  customerId: uuid('customer_id').notNull().references(() => customers.id, { onDelete: 'cascade' }),
+  // Keep the line visible even if the Product or Pack size disappears from the catalog.
+  productId: uuid('product_id').notNull(),
+  packSizeId: uuid('pack_size_id').notNull(),
+  productName: text('product_name').notNull(),
+  packSizeLabel: text('pack_size_label').notNull(),
+  unitPricePaise: integer('unit_price_paise').notNull(),
+  quantity: integer('quantity').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.customerId, table.productId, table.packSizeId] }),
+  check('cart_items_positive_quantity', sql`${table.quantity} > 0`),
+  check('cart_items_positive_price', sql`${table.unitPricePaise} > 0`),
+]);
+
+export const cartMerges = pgTable('cart_merges', {
+  customerId: uuid('customer_id').notNull().references(() => customers.id, { onDelete: 'cascade' }),
+  mergeId: uuid('merge_id').notNull(),
+  itemHash: text('item_hash').notNull(),
+  rejected: jsonb('rejected').notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.customerId, table.mergeId] }),
 ]);
