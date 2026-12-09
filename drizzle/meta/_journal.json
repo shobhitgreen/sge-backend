@@ -57,6 +57,13 @@
       "when": 1796723158860,
       "tag": "0007_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796795495588,
+      "tag": "0008_albums",
+      "breakpoints": true
     }
   ]
 }

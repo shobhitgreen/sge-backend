@@ -9,9 +9,8 @@ import {
   maxTitleLength, maxUnitLength,
 } from './limits.js';
 
-/** The pages listing Projects or showing a Project's location, besides each Project's own page. */
 /** The website pages showing Projects with these slugs: every page listing Projects, and each Project's own. @param {string[]} slugs */
-export const pagesShowingProjects = (slugs) => ['/', '/projects', '/about', '/contact', ...slugs.map((slug) => `/projects/${slug}`)];
+export const pagesShowingProjects = (slugs) => ['/', '/projects', '/about', '/contact', '/gallery', ...slugs.map((slug) => `/projects/${slug}`)];
 
 /**
  * @typedef {{ label: string, value: number, decimals: number, unit: string }} Figure
@@ -252,6 +251,21 @@ export function createProjects({ database: { db }, images, website, removeFaqs }
       return rows.map((row) => {
         const { title, slug, status, region, location, summary, coverImage } = details(row.published, found);
         return { id: row.id, title, slug, status, region, location, summary, coverImage };
+      });
+    },
+
+    async listPublishedAlbums() {
+      const rows = await collection.listPublished();
+      const found = await imagesFor(rows);
+      return rows.map(({ id, published }) => {
+        const { title, slug, coverImage, heroImage, detailImages } = details(published, found);
+        const detailIds = new Set(detailImages.map(({ image }) => image.id));
+        /** @type {Map<string, { image: Image, caption: string }>} */
+        const photos = new Map();
+        for (const image of [coverImage, heroImage]) {
+          if (image && !detailIds.has(image.id)) photos.set(image.id, { image, caption: '' });
+        }
+        return { id, kind: 'project', projectSlug: slug, title, photos: [...photos.values(), ...detailImages] };
       });
     },
 

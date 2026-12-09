@@ -5,7 +5,7 @@ import { HttpError } from '../http/errors.js';
  * Published content for the website. Anyone can read it, so it must never include Drafts.
  * @param {import('../content.js').Content} content
  */
-export function publicContentRoutes({ teamMembers, faqs, products, projects }) {
+export function publicContentRoutes({ teamMembers, faqs, products, projects, albums }) {
   const router = Router();
   router.use((request, response, next) => {
     response.set('cache-control', 'no-store');
@@ -34,6 +34,14 @@ export function publicContentRoutes({ teamMembers, faqs, products, projects }) {
     const project = await projects.findPublished(request.params.slug);
     if (!project) throw new HttpError(404, 'not-found', 'There is no such Project.');
     response.json({ project: { ...project, faqs: await publishedFaqsIn(`project:${project.id}`) } });
+  });
+
+  router.get('/albums', async (request, response) => {
+    const [projectAlbums, customAlbums] = await Promise.all([
+      projects.listPublishedAlbums(),
+      albums.listPublished(),
+    ]);
+    response.json({ albums: [...projectAlbums, ...customAlbums] });
   });
 
   router.get('/faqs/:place', async (request, response) => {

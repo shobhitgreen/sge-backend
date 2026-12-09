@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { faqs as seedFaqs } from '../../content/seed/faqs.js';
+import { galleryAlbums as seedGalleryAlbums } from '../../content/seed/gallery.js';
 import { products as seedProducts } from '../../content/seed/products.js';
 import { projects as seedProjects } from '../../content/seed/projects.js';
 import { teamMembers as seedTeamMembers } from '../../content/seed/team.js';
@@ -21,7 +22,7 @@ const database = connect(config.databaseUrl);
 try {
   const images = createImages({ database, storage: storageFromConfig(config.images) });
   const website = createWebsiteNotifier(config.website);
-  const { teamMembers, faqs, products, projects } = createContent({ database, images, website });
+  const { teamMembers, faqs, products, projects, albums } = createContent({ database, images, website });
   /** Website pages showing something this run added. */
   const changedPages = new Set();
 
@@ -62,6 +63,17 @@ try {
       coverImageId: await projectImageId(coverImage),
       detailImages: await Promise.all(detailImages.map(async ({ file, alt, caption }) => ({ imageId: await projectImageId({ file, alt }), caption }))),
     }));
+  await importAll('Gallery Albums', ['/gallery'], seedGalleryAlbums, async ({ key, title, photos }) => (
+    albums.importPublished(key, {
+      title,
+      photos: await Promise.all(photos.map(async ({ file, alt, caption, projectImage }) => ({
+        imageId: projectImage
+          ? await projectImageId({ file, alt })
+          : (await importImage(images, `gallery/images/${file}`, `gallery/${file}`, alt)).id,
+        caption,
+      }))),
+    })
+  ));
   for (const [place, { label, page }] of Object.entries(faqPlaces)) {
     const list = await faqList(place);
     await importAll(`${label} FAQs`, [page], seedFaqs[place], ({ key, question, answer }) => list.importPublished(key, { question, answer }));

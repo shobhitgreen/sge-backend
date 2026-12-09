@@ -13,7 +13,7 @@ Prerequisites: Node.js 24 and npm.
 3. Start PostgreSQL: `npm run db:local`, and leave that terminal open. It runs PostgreSQL on `127.0.0.1:54330`, with its data in the ignored `.local` folder. To use your own PostgreSQL instead, put its connection string in `DATABASE_URL`.
 4. In a second terminal, create the tables: `npm run db:migrate`
 5. Create the Super Admin: `npm run super-admin:create`. It asks for an email and a password (12–128 characters). There is no default password, and there can only be one Super Admin.
-6. Load the content the website showed before the backend existed (the six Team Members with photos, the three Products with their images, the Meerut Project with its Project Gallery and FAQs, and the Products page FAQs), as Published: `npm run content:import`. Running it again adds nothing and leaves your edits alone.
+6. Load the existing Team Members, Products, Meerut Project, FAQs, and construction-photo Album as Published: `npm run content:import`. Running it again adds nothing and leaves your edits alone.
 7. Start the app: `npm run dev`, then open the address in `APP_ORIGIN` (by default http://127.0.0.1:3200) and log in.
 
 Use exactly the host in `APP_ORIGIN` when you open the admin panel: requests that change data from any other origin are refused, and `localhost` and `127.0.0.1` count as different origins.
@@ -38,6 +38,8 @@ Someone with access to the server runs `npm run super-admin:reset` in a terminal
 ## Publishing and the website
 
 Content is saved as a Draft; the website only shows what has been published. The website reads published content from `/api/public/*` and caches its pages. When a Staff member publishes, hides, reorders or removes something, the backend asks the website to rebuild the affected pages by calling its `/api/revalidate` endpoint with the shared secret, so changes appear within seconds. Set `WEBSITE_URL` and `WEBSITE_REVALIDATE_SECRET` to connect the two; the website needs the same secret in `REVALIDATE_SECRET` and this backend's address in `BACKEND_URL`. If the website can't be reached, publishing still succeeds and the admin panel says the website will catch up within the hour.
+
+`GET /api/public/albums` returns Albums for Published Projects in Project order, followed by Published custom Albums in Gallery order. Each photo contains its caption, alt text on the image, and the image sizes and URLs. Use the Gallery area in the admin panel to manage custom Albums.
 
 ## Tests
 

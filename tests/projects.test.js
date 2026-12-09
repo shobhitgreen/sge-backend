@@ -207,7 +207,7 @@ test('publishing a Project refreshes every page that shows Projects, including i
   const superAdmin = await app.signedInSuperAdmin();
   const project = await publishedProject(superAdmin, meerut);
 
-  assert.deepEqual(website.requests.map(({ body }) => body), [{ paths: ['/', '/projects', '/about', '/contact', '/projects/meerut'] }]);
+  assert.deepEqual(website.requests.map(({ body }) => body), [{ paths: ['/', '/projects', '/about', '/contact', '/gallery', '/projects/meerut'] }]);
 
   website.requests.length = 0;
   await superAdmin.put(`/api/admin/projects/${project.id}`, { ...meerut, slug: 'meerut-plant' });

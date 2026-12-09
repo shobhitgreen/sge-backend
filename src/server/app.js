@@ -67,6 +67,12 @@ export function createApp({ database, config }) {
     listName: 'projects',
     notFound: 'There is no such Project.',
   }));
+  app.use('/api/admin/gallery', publishableRoutes({
+    listFor: () => content.albums,
+    itemName: 'album',
+    listName: 'albums',
+    notFound: 'There is no such custom Album.',
+  }));
   app.use('/api/public', publicContentRoutes(content));
   app.use('/api', () => {
     throw new HttpError(404, 'not-found', 'There is nothing at this address.');

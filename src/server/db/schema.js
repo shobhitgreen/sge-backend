@@ -74,6 +74,11 @@ export const projects = pgTable('projects', publishable(), (table) => [
   index('projects_position_index').on(table.position),
 ]);
 
+export const albums = pgTable('albums', publishable(), (table) => [
+  uniqueIndex('albums_import_key_unique').on(table.importKey),
+  index('albums_position_index').on(table.position),
+]);
+
 export const faqs = pgTable('faqs', {
   ...publishable(),
   /** Where the FAQ is shown: `products`, `general`, `product:<id>` or `project:<id>`; each place has its own order. */
