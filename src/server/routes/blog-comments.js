@@ -14,7 +14,7 @@ export function customerBlogCommentRoutes(comments) {
     response.status(201).json({ comment, message: 'Your Comment is awaiting approval.' });
   });
   router.delete('/comments/:id', async (request, response) => {
-    await comments.remove(request.params.id, response.locals.customer.id);
+    await comments.removeOwn(response.locals.customer.id, request.params.id);
     response.status(204).end();
   });
   return router;
@@ -48,7 +48,7 @@ export function staffBlogCommentRoutes(comments) {
     response.status(201).json({ reply: await comments.reply(request.params.id, request.body?.text) });
   });
   router.delete('/:id', async (request, response) => {
-    await comments.remove(request.params.id);
+    await comments.removeForModeration(request.params.id);
     response.status(204).end();
   });
   return router;

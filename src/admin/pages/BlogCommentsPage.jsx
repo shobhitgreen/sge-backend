@@ -16,27 +16,37 @@ export function BlogCommentsPage({ status }) {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(true);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let active = true;
     api(`${root}?status=${status}&page=${page}`).then((next) => {
       if (!active) return;
-      if (!next.comments.length && page > 1) setPage(page - 1);
-      else setResult(next);
-    }, (failure) => { if (active) setError(failure.message); });
+      if (!next.comments.length && page > 1) {
+        setPage(page - 1);
+        return;
+      }
+      setResult(next);
+      setRefreshing(false);
+    }, (failure) => {
+      if (!active) return;
+      setError(failure.message);
+      setRefreshing(false);
+    });
     return () => { active = false; };
   }, [status, page, reload]);
 
-  async function change(id, path, method, body, notice) {
+  async function change(id, { path = '', method, body, notice }) {
     setError('');
     setMessage('');
     setBusy(true);
     try {
       await api(`${root}/${id}${path}`, { method, body });
       setMessage(notice);
-      setResult(null);
+      setRefreshing(true);
       setReload((value) => value + 1);
+      return true;
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -46,11 +56,13 @@ export function BlogCommentsPage({ status }) {
 
   function turnPage(next) {
     setResult(null);
+    setRefreshing(true);
     setError('');
     setMessage('');
     setPage(next);
   }
 
+  const disabled = busy || refreshing;
   return (
     <>
       <PageHeader title="Comment moderation">
@@ -82,30 +94,35 @@ export function BlogCommentsPage({ status }) {
               </li>)}
             </ul>}
             <div className="flex flex-wrap gap-2">
-              {status !== 'approved' && <Button disabled={busy} onClick={() => change(comment.id, '/status', 'PUT', { status: 'approved' }, 'Comment approved.')}>Approve</Button>}
-              {status !== 'rejected' && <Button disabled={busy} onClick={() => change(comment.id, '/status', 'PUT', { status: 'rejected' }, 'Comment rejected.')}>Reject</Button>}
-              <Button variant="ghost" className="text-red-700" disabled={busy} onClick={() => {
-                if (window.confirm('Delete this Comment and its replies?')) change(comment.id, '', 'DELETE', undefined, 'Comment deleted.');
+              {status !== 'approved' && <Button disabled={disabled} onClick={() => change(comment.id, {
+                path: '/status', method: 'PUT', body: { status: 'approved' }, notice: 'Comment approved.',
+              })}>Approve</Button>}
+              {status !== 'rejected' && <Button disabled={disabled} onClick={() => change(comment.id, {
+                path: '/status', method: 'PUT', body: { status: 'rejected' }, notice: 'Comment rejected.',
+              })}>Reject</Button>}
+              <Button variant="ghost" className="text-red-700" disabled={disabled} onClick={() => {
+                if (window.confirm('Delete this Comment and its replies?')) change(comment.id, { method: 'DELETE', notice: 'Comment deleted.' });
               }}>Delete</Button>
             </div>
             <details className="mt-3 max-w-xl">
               <summary className="cursor-pointer text-sm font-semibold">Reply as Shobhit Green Energy</summary>
-              <form className="mt-3 grid gap-2" onSubmit={(event) => {
+              <form className="mt-3 grid gap-2" onSubmit={async (event) => {
                 event.preventDefault();
-                const text = new FormData(event.currentTarget).get('text');
-                change(comment.id, '/replies', 'POST', { text }, 'Reply saved.');
+                const form = event.currentTarget;
+                const text = new FormData(form).get('text');
+                if (await change(comment.id, { path: '/replies', method: 'POST', body: { text }, notice: 'Reply saved.' })) form.reset();
               }}>
                 <Field label="Reply" name="text" multiline maxLength={2000} required />
-                <Button type="submit" className="justify-self-start" disabled={busy}>Post reply</Button>
+                <Button type="submit" className="justify-self-start" disabled={disabled}>Post reply</Button>
               </form>
             </details>
           </li>
         ))}
       </ul>
       {result && (page > 1 || result.hasNext) && <nav aria-label="Comment pages" className="mt-4 flex items-center gap-3">
-        <Button disabled={busy || page === 1} onClick={() => turnPage(page - 1)}>Previous</Button>
+        <Button disabled={disabled || page === 1} onClick={() => turnPage(page - 1)}>Previous</Button>
         <span className="text-sm">Page {page}</span>
-        <Button disabled={busy || !result.hasNext} onClick={() => turnPage(page + 1)}>Next</Button>
+        <Button disabled={disabled || !result.hasNext} onClick={() => turnPage(page + 1)}>Next</Button>
       </nav>}
     </>
   );

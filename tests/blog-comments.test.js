@@ -35,7 +35,7 @@ test('only signed-in Customers can comment on Published Blog Posts, and new Comm
   const writePath = `/api/customer/blog/${post.draft.slug}/comments`;
   const publicPath = `/api/public/blog/${post.draft.slug}`;
   const { client } = await customer(app, 'Asha');
-  expect(await app.client.post(writePath, { text: 'A question' }), 401);
+  assert.match(expect(await app.client.post(writePath, { text: 'A question' }), 401).error.message, /log in/i);
   expect(await client.post(writePath, { text: 'A question' }), 404);
   expect(await staff.post(`${admin}/posts/${post.id}/publish`), 200);
   expect(await client.post(writePath, { text: ' ' }), 400);
@@ -83,6 +83,8 @@ test('Blog editors moderate Comments and replies, and Customers can delete only 
     id: comment.id, text: comment.text, author: 'Asha', createdAt: comment.createdAt,
     replies: [{ id: reply.id, text: 'In a sealed tank.', author: 'Shobhit Green Energy', createdAt: reply.createdAt }],
   }]);
+  expect(await staff.post(`${item}/replies`, { text: 'A second reply.' }), 201);
+  assert.equal((await publicly())[0].replies[1].text, 'A second reply.');
   expect(await set('rejected'), 200);
   assert.equal((await listed('rejected'))[0].id, comment.id);
   assert.deepEqual(await publicly(), []);

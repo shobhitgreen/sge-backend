@@ -2,7 +2,9 @@ import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { isUuidString } from '../db/ids.js';
 import { blogCommentReplies, blogComments, blogPosts, customers } from '../db/schema.js';
 import { HttpError } from '../http/errors.js';
+import { slugFormProblem } from '../publishing/slugs.js';
 import { blogText } from './blocks.js';
+import { publishedBlogSlug } from './posts.js';
 
 const commentFields = {
   id: blogComments.id,
@@ -18,8 +20,6 @@ const replyFields = {
 const companyName = 'Shobhit Green Energy';
 const pageSize = 25;
 
-/** @param {string} slug */
-const publishedSlug = (slug) => sql`${blogPosts.published}->>'slug' = ${slug}`;
 const postNotFound = () => new HttpError(404, 'not-found', 'There is no such Blog Post.');
 const commentNotFound = () => new HttpError(404, 'not-found', 'There is no such Comment.');
 
@@ -32,10 +32,10 @@ function cleanText(value, label) {
 
 /** @param {import('../db/client.js').Database} database */
 export function createBlogComments({ db }) {
-  /** @template {{ id: string }} T @param {T[]} comments */
-  async function withReplies(comments) {
+  /** @template {{ id: string }} T @param {T[]} comments @param {Pick<typeof db, 'select'>} [reader] */
+  async function withReplies(comments, reader = db) {
     if (!comments.length) return [];
-    const rows = await db.select({ ...replyFields, commentId: blogCommentReplies.commentId }).from(blogCommentReplies)
+    const rows = await reader.select({ ...replyFields, commentId: blogCommentReplies.commentId }).from(blogCommentReplies)
       .where(inArray(blogCommentReplies.commentId, comments.map(({ id }) => id)))
       .orderBy(asc(blogCommentReplies.createdAt), asc(blogCommentReplies.id));
     /** @type {Map<string, (Omit<typeof rows[number], 'commentId'> & { author: string })[]>} */
@@ -47,45 +47,57 @@ export function createBlogComments({ db }) {
     return comments.map((comment) => ({ ...comment, replies: byComment.get(comment.id) ?? [] }));
   }
 
-  /** @param {string} id @param {string} [customerId] */
-  async function remove(id, customerId) {
+  /** @param {string} id @param {import('drizzle-orm').SQL} [scope] */
+  async function remove(id, scope) {
     if (!isUuidString(id)) throw commentNotFound();
-    const owner = customerId === undefined ? undefined : eq(blogComments.customerId, customerId);
-    const [removed] = await db.delete(blogComments).where(and(eq(blogComments.id, id), owner)).returning({ id: blogComments.id });
+    const [removed] = await db.delete(blogComments).where(and(eq(blogComments.id, id), scope)).returning({ id: blogComments.id });
     if (!removed) throw commentNotFound();
   }
 
   return {
-    /** @param {string} postId */
-    async listPublic(postId) {
-      const comments = await db.select({ ...commentFields, author: customers.name }).from(blogComments)
-        .innerJoin(customers, eq(blogComments.customerId, customers.id))
-        .where(and(eq(blogComments.postId, postId), eq(blogComments.status, 'approved'), isNull(customers.deactivatedAt)))
-        .orderBy(asc(blogComments.createdAt), asc(blogComments.id));
-      return withReplies(comments);
+    /** @param {string} postId @param {string} slug */
+    async listPublic(postId, slug) {
+      // Use the same database snapshot for visibility and replies during moderation.
+      return db.transaction(async (tx) => {
+        const comments = await tx.select({ ...commentFields, author: customers.name }).from(blogComments)
+          .innerJoin(customers, eq(blogComments.customerId, customers.id))
+          .innerJoin(blogPosts, eq(blogComments.postId, blogPosts.id))
+          .where(and(eq(blogComments.postId, postId), publishedBlogSlug(slug), eq(blogComments.status, 'approved'), isNull(customers.deactivatedAt)))
+          .orderBy(asc(blogComments.createdAt), asc(blogComments.id));
+        return withReplies(comments, tx);
+      }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
     },
     /** @param {string} customerId @param {string} slug */
     async listOwn(customerId, slug) {
+      if (slugFormProblem(slug)) throw postNotFound();
       const rows = await db.select({ comment: ownFields }).from(blogPosts)
         .leftJoin(blogComments, and(eq(blogComments.postId, blogPosts.id), eq(blogComments.customerId, customerId)))
-        .where(publishedSlug(slug)).orderBy(desc(blogComments.createdAt), desc(blogComments.id));
+        .where(publishedBlogSlug(slug)).orderBy(desc(blogComments.createdAt), desc(blogComments.id));
       if (!rows.length) throw postNotFound();
       return rows.flatMap(({ comment }) => comment ? [comment] : []);
     },
     /** @param {string} customerId @param {string} slug @param {unknown} input */
     async create(customerId, slug, input) {
+      if (slugFormProblem(slug)) throw postNotFound();
       const text = cleanText(input, 'a Comment');
       return db.transaction(async (tx) => {
         const [customer] = await tx.select({ id: customers.id }).from(customers)
           .where(and(eq(customers.id, customerId), isNull(customers.deactivatedAt))).for('share');
         if (!customer) throw new HttpError(401, 'not-signed-in', 'Log in to continue.');
-        const [post] = await tx.select({ id: blogPosts.id }).from(blogPosts).where(publishedSlug(slug)).for('share');
+        const [post] = await tx.select({ id: blogPosts.id }).from(blogPosts).where(publishedBlogSlug(slug)).for('share');
         if (!post) throw postNotFound();
         const [comment] = await tx.insert(blogComments).values({ customerId, postId: post.id, text }).returning(ownFields);
         return comment;
       });
     },
-    remove,
+    /** @param {string} customerId @param {string} id */
+    removeOwn(customerId, id) {
+      return remove(id, eq(blogComments.customerId, customerId));
+    },
+    /** @param {string} id */
+    removeForModeration(id) {
+      return remove(id);
+    },
     /** @param {typeof import('./comment-statuses.js').commentStatuses[number]} status @param {number} page */
     async listForModeration(status, page) {
       const rows = await db.select({

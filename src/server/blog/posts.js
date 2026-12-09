@@ -19,6 +19,11 @@ import { createBlogCategories } from './categories.js';
 /** @param {string[]} slugs */
 export const pagesShowingBlogPosts = (slugs) => ['/learn', ...slugs.map((slug) => `/learn/${slug}`)];
 
+/** @param {string} slug */
+export function publishedBlogSlug(slug) {
+  return sql`${blogPosts.published}->>'slug' = ${slug}`;
+}
+
 /** @param {unknown} value @returns {value is string} */
 function validDate(value) {
   if (typeof value !== 'string' || value.length !== 10 || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)) return false;
@@ -141,7 +146,7 @@ export function createBlog({ database, images, website }) {
     /** @param {string} slug */
     async findPublished(slug) {
       if (slugFormProblem(slug)) return null;
-      const [row] = await db.select().from(blogPosts).where(sql`${blogPosts.published}->>'slug' = ${slug}`);
+      const [row] = await db.select().from(blogPosts).where(publishedBlogSlug(slug));
       if (!row) return null;
       const { describe } = await loadDetails([row.published]);
       return { id: row.id, ...describe(row.published) };
