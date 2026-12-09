@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import { HttpError } from '../http/errors.js';
+import { slugFormProblem } from '../publishing/slugs.js';
 
 /**
  * Published content for the website. Anyone can read it, so it must never include Drafts.
  * @param {import('../content.js').Content} content
  */
-export function publicContentRoutes({ teamMembers, faqs, products, projects, albums }) {
+export function publicContentRoutes({ teamMembers, faqs, products, projects, albums, blog }) {
   const router = Router();
   router.use((request, response, next) => {
     response.set('cache-control', 'no-store');
@@ -48,6 +49,19 @@ export function publicContentRoutes({ teamMembers, faqs, products, projects, alb
     const list = await faqs.findShown(String(request.params.place));
     if (!list) throw new HttpError(404, 'not-found', 'There is no such FAQ place.');
     response.json({ faqs: await list.listPublished() });
+  });
+
+  router.get('/blog', async (request, response) => {
+    const { category = '' } = request.query;
+    if (typeof category !== 'string' || (category && slugFormProblem(category))) {
+      throw new HttpError(400, 'invalid-input', 'Choose a Blog category slug.');
+    }
+    response.json(await blog.posts.listPublished(category));
+  });
+  router.get('/blog/:slug', async (request, response) => {
+    const post = await blog.posts.findPublished(request.params.slug);
+    if (!post) throw new HttpError(404, 'not-found', 'There is no such Blog Post.');
+    response.json({ post });
   });
 
   return router;

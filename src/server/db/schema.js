@@ -80,6 +80,29 @@ export const albums = pgTable('albums', publishable(), (table) => [
   index('albums_position_index').on(table.position),
 ]);
 
+export const blogCategories = pgTable('blog_categories', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull(),
+}, (table) => [
+  uniqueIndex('blog_categories_slug_unique').on(table.slug),
+  uniqueIndex('blog_categories_name_unique').on(sql`lower(${table.name})`),
+]);
+
+export const blogPosts = pgTable('blog_posts', {
+  ...publishable(),
+  draftCategoryId: uuid('draft_category_id').generatedAlwaysAs(sql`("draft"->>'categoryId')::uuid`)
+    .references(() => blogCategories.id, { onDelete: 'restrict' }),
+  publishedCategoryId: uuid('published_category_id').generatedAlwaysAs(sql`("published"->>'categoryId')::uuid`)
+    .references(() => blogCategories.id, { onDelete: 'restrict' }),
+}, (table) => [
+  uniqueIndex('blog_posts_import_key_unique').on(table.importKey),
+  uniqueIndex('blog_posts_draft_slug_unique').on(sql`(${table.draft}->>'slug')`),
+  uniqueIndex('blog_posts_published_slug_unique').on(sql`(${table.published}->>'slug')`),
+  index('blog_posts_draft_category_index').on(table.draftCategoryId),
+  index('blog_posts_published_category_index').on(table.publishedCategoryId),
+]);
+
 export const faqs = pgTable('faqs', {
   ...publishable(),
   /** Where the FAQ is shown: `products`, `general`, `product:<id>` or `project:<id>`; each place has its own order. */

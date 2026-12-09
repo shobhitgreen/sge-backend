@@ -1,10 +1,12 @@
 import { readFile } from 'node:fs/promises';
+import { blogPosts as seedBlogPosts } from '../../content/seed/blog.js';
 import { faqs as seedFaqs } from '../../content/seed/faqs.js';
 import { galleryAlbums as seedGalleryAlbums } from '../../content/seed/gallery.js';
 import { products as seedProducts } from '../../content/seed/products.js';
 import { projects as seedProjects } from '../../content/seed/projects.js';
 import { teamMembers as seedTeamMembers } from '../../content/seed/team.js';
 import { loadConfig } from '../server/config.js';
+import { pagesShowingBlogPosts } from '../server/blog/posts.js';
 import { createContent } from '../server/content.js';
 import { connect } from '../server/db/client.js';
 import { faqPlaces } from '../server/faqs/limits.js';
@@ -22,7 +24,7 @@ const database = connect(config.databaseUrl);
 try {
   const images = createImages({ database, storage: storageFromConfig(config.images) });
   const website = createWebsiteNotifier(config.website);
-  const { teamMembers, faqs, products, projects, albums } = createContent({ database, images, website });
+  const { teamMembers, faqs, products, projects, albums, blog } = createContent({ database, images, website });
   /** Website pages showing something this run added. */
   const changedPages = new Set();
 
@@ -74,6 +76,20 @@ try {
       }))),
     })
   ));
+  await importAll('Blog Posts', pagesShowingBlogPosts(seedBlogPosts.map(({ content }) => content.slug)), seedBlogPosts,
+    async ({ key, category: categoryName, cover, content }) => {
+      if (await blog.posts.wasImported(key)) return { result: 'kept' };
+      const category = await blog.categories.importCategory(categoryName);
+      const coverImage = cover ? await importImage(images, `blog/images/${cover.file}`, `blog/${cover.file}`, cover.alt) : null;
+      const body = [];
+      for (const block of content.body) {
+        if (block.type === 'image') {
+          const image = await importImage(images, `blog/images/${block.file}`, `blog/${block.file}`, block.alt ?? (cover?.file === block.file ? cover.alt : block.caption));
+          body.push({ type: 'image', imageId: image.id, caption: block.caption });
+        } else body.push(block);
+      }
+      return blog.posts.importPublished(key, { ...content, categoryId: category.id, coverImageId: coverImage?.id ?? null, body });
+    });
   for (const [place, { label, page }] of Object.entries(faqPlaces)) {
     const list = await faqList(place);
     await importAll(`${label} FAQs`, [page], seedFaqs[place], ({ key, question, answer }) => list.importPublished(key, { question, answer }));

@@ -10,6 +10,7 @@ import { createImages } from './images/images.js';
 import { storageFromConfig } from './images/storage.js';
 import { createWebsiteNotifier } from './publishing/website.js';
 import { createContent } from './content.js';
+import { blogRoutes } from './routes/blog.js';
 import { createCustomerOrders } from './orders/customer-orders.js';
 import { createStaffOrders } from './orders/staff-orders.js';
 import { customerRoutes } from './routes/customers.js';
@@ -73,6 +74,7 @@ export function createApp({ database, config }) {
   app.use('/api/admin/customers', staffCustomerRoutes({ customers: createStaffCustomers(database), addresses, orders }));
   app.use('/api/admin/orders', staffOrderRoutes(createStaffOrders(database)));
   const content = createContent({ database, images, website: createWebsiteNotifier(config.website ?? null) });
+  app.use('/api/admin/blog', blogRoutes(content.blog));
   app.use('/api/admin/team', publishableRoutes({
     listFor: () => content.teamMembers,
     itemName: 'teamMember',

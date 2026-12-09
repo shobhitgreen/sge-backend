@@ -42,6 +42,11 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
   const withinValues = within ? { [within.key]: within.value } : {};
   /** @param {string} id */
   const thisItem = (id) => and(eq(table.id, id), withinFilter);
+  /** @param {string} key */
+  async function wasImported(key) {
+    const [seen] = await db.select({ key: importedContent.key }).from(importedContent).where(eq(importedContent.key, key));
+    return Boolean(seen);
+  }
   /** @returns {Promise<number>} */
   async function nextPosition() {
     const [{ last }] = await db.select({ last: max(table.position) }).from(table).where(withinFilter);
@@ -136,8 +141,7 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
      * @returns {Promise<{ result: 'added' | 'kept' } | { result: 'invalid', problems: Record<string, string> }>}
      */
     async importPublished(importKey, input) {
-      const [seen] = await db.select().from(importedContent).where(eq(importedContent.key, importKey));
-      if (seen) return { result: 'kept' };
+      if (await wasImported(importKey)) return { result: 'kept' };
       const cleaned = await clean(input);
       if ('problems' in cleaned) return { result: 'invalid', problems: cleaned.problems };
       return db.transaction(async (tx) => {
@@ -154,6 +158,7 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
         return { result: 'added' };
       });
     },
+    wasImported,
 
     /** @param {string} id @returns {Promise<Outcome>} */
     async update(id, input) {
