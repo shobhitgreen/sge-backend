@@ -73,6 +73,20 @@ After a merge, keep any `rejected` lines in the guest Cart. Retry a request with
 
 Totals use whole paise and carry the label “Inclusive of GST”. The Cart keeps each line's saved unit price so Checkout can detect price changes. Each line also reports its current availability and the Pack size's current published price, when one exists.
 
+### Checkout and Orders API
+
+These endpoints require a Customer session. Checkout accepts either a saved address ID, `addressId`, or a new `address` with the delivery fields listed above. Payment is cash on delivery.
+
+| Method and path | Request or purpose |
+| --- | --- |
+| `GET /api/customer/checkout` | Read the saved Cart, its `cartVersion`, delivery addresses with their versions, and payment method |
+| `POST /api/customer/checkout` | Place an Order with a `requestId` UUID, the reviewed `cartVersion`, and either a new address or `addressId` and `addressVersion` |
+| `GET /api/customer/orders` | List the Customer's Order history |
+| `GET /api/customer/orders/:orderNumber` | Read one Order and its snapshots |
+| `POST /api/customer/orders/:orderNumber/cancel` | Cancel a Placed or Confirmed Order with an optional `reason` |
+
+Retry an uncertain placement with the same request body. A successful retry returns the existing Order. If the reviewed Cart or saved address changed, fetch Checkout again for the Customer to review. If the published catalog changed, Checkout returns HTTP 409 with `error.details.changes` and keeps the Cart. Customers can remove and re-add a line to accept the current Product details and price.
+
 ## Tests
 
 Tests check behavior through the HTTP API and CLI. Test fixtures can set states like an expired session in a temporary database. The harness creates temporary PostgreSQL databases, runs migrations, starts the app on a random port, and drops the databases afterwards. Tests need the server in `DATABASE_URL` (or `TEST_DATABASE_URL`) to be running and to allow creating databases.

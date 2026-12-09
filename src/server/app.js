@@ -10,6 +10,7 @@ import { createImages } from './images/images.js';
 import { storageFromConfig } from './images/storage.js';
 import { createWebsiteNotifier } from './publishing/website.js';
 import { createContent } from './content.js';
+import { createCustomerOrders } from './orders/customer-orders.js';
 import { customerRoutes } from './routes/customers.js';
 import { imageRoutes } from './routes/images.js';
 import { faqRoutes } from './routes/faqs.js';
@@ -54,10 +55,12 @@ export function createApp({ database, config }) {
   const signedIn = signedInStaff(staffAuth);
   const images = createImages({ database, storage: storageFromConfig(config.images) });
   const addresses = createDeliveryAddresses(database);
+  const orders = createCustomerOrders(database);
   app.use('/api/customer', customerRoutes({
     customers: createCustomers(database),
     addresses,
     cart: createCart(database),
+    orders,
     secureCookies: config.appOrigin.startsWith('https:'),
   }));
   app.use('/api/admin/auth', staffAuthRoutes({ staffAuth, signedIn, secureCookies: config.appOrigin.startsWith('https:') }));
@@ -65,7 +68,7 @@ export function createApp({ database, config }) {
   app.use('/api/admin/staff', signedIn, superAdminOnly, staffMemberRoutes({ staffMembers: createStaffMembers(database) }));
   app.use('/api/admin/images', signedIn, anyAreaPermission, imageRoutes({ images }));
   for (const area of areas) app.use(`/api/admin/${area}`, signedIn, areaPermission(area));
-  app.use('/api/admin/customers', staffCustomerRoutes({ customers: createStaffCustomers(database), addresses }));
+  app.use('/api/admin/customers', staffCustomerRoutes({ customers: createStaffCustomers(database), addresses, orders }));
   const content = createContent({ database, images, website: createWebsiteNotifier(config.website ?? null) });
   app.use('/api/admin/team', publishableRoutes({
     listFor: () => content.teamMembers,

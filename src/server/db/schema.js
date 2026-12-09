@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, index, integer, jsonb, pgEnum, pgSequence, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 export const staff = pgTable('staff', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -162,4 +162,30 @@ export const cartMerges = pgTable('cart_merges', {
   rejected: jsonb('rejected').notNull(),
 }, (table) => [
   primaryKey({ columns: [table.customerId, table.mergeId] }),
+]);
+
+export const orderStatus = pgEnum('order_status', ['placed', 'confirmed', 'shipped', 'delivered', 'cancelled']);
+export const orderNumberSequence = pgSequence('order_number_seq');
+
+export const orders = pgTable('orders', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  customerId: uuid('customer_id').notNull().references(() => customers.id, { onDelete: 'restrict' }),
+  orderNumber: text('order_number').notNull().default(sql`'SGE-' || nextval('order_number_seq'::regclass)::text`),
+  checkoutRequestId: uuid('checkout_request_id').notNull(),
+  checkoutRequestHash: text('checkout_request_hash').notNull(),
+  status: orderStatus('status').notNull().default('placed'),
+  paymentMethod: text('payment_method').notNull(),
+  /** Order line and delivery address snapshots, independent of live Products and saved addresses. */
+  lines: jsonb('lines').notNull(),
+  deliveryAddress: jsonb('delivery_address').notNull(),
+  totalPaise: bigint('total_paise', { mode: 'number' }).notNull(),
+  cancellationReason: text('cancellation_reason'),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  placedAt: timestamp('placed_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('orders_number_unique').on(table.orderNumber),
+  uniqueIndex('orders_customer_checkout_request_unique').on(table.customerId, table.checkoutRequestId),
+  index('orders_customer_placed_at_index').on(table.customerId, table.placedAt),
+  check('orders_positive_total', sql`${table.totalPaise} > 0`),
 ]);

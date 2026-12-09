@@ -21,6 +21,7 @@ const cartProblems = {
   'quantity-limit': `Use at most ${maxCartQuantity} of each Pack size.`,
   'cart-full': `Use at most ${maxCartLines} different Pack sizes in your Cart.`,
 };
+const cartOrder = [asc(cartItems.createdAt), asc(cartItems.productId), asc(cartItems.packSizeId)];
 
 /** @typedef {keyof typeof cartProblems} CartProblem */
 /** @typedef {CartItemInput & { code: CartProblem, message: string }} RejectedItem */
@@ -60,7 +61,7 @@ function combinedItems(items) {
 async function readCart(executor, customerId) {
   const rows = await executor.select({ item: cartItems, published: products.published }).from(cartItems)
     .leftJoin(products, eq(products.id, cartItems.productId)).where(eq(cartItems.customerId, customerId))
-    .orderBy(asc(cartItems.createdAt), asc(cartItems.productId), asc(cartItems.packSizeId));
+    .orderBy(...cartOrder);
   const items = rows.map(({ item, published }) => {
     const { productId, packSizeId, productName, packSizeLabel, quantity, unitPricePaise } = item;
     const offer = offerFor(published, packSizeId);
@@ -74,7 +75,7 @@ async function readCart(executor, customerId) {
   return { items, totalPaise: items.reduce((total, item) => total + item.lineTotalPaise, 0), currency: 'INR', priceLabel: 'Inclusive of GST' };
 }
 
-/** @param {Transaction} tx @param {CartItemInput[]} items */
+/** @param {Transaction} tx @param {CartItemKey[]} items */
 async function lockProducts(tx, items) {
   if (!items.length) return new Map();
   const ids = [...new Set(items.map(({ productId }) => productId))];
@@ -110,21 +111,70 @@ async function writeItem(tx, customerId, item, published, saved, change) {
   return null;
 }
 
-/** @param {import('../db/client.js').Database} database */
-export function createCart({ db }) {
-  /**
-   * One Cart per Customer. Locking their row serializes Cart writes, including retries on another device.
-   * @template T
-   * @param {string} customerId @param {(tx: Transaction) => Promise<T>} change
-   * @returns {Promise<T>}
-   */
-  const edit = (customerId, change) => db.transaction(async (tx) => {
+/**
+ * Serializes Cart changes and Checkout for one active Customer.
+ * @template T
+ * @param {Database} db @param {string} customerId @param {(tx: Transaction) => Promise<T>} change
+ * @returns {Promise<T>}
+ */
+export function withCartWrite(db, customerId, change) {
+  return db.transaction(async (tx) => {
     const [owner] = await tx.select({ id: customers.id }).from(customers)
       .where(and(eq(customers.id, customerId), isNull(customers.deactivatedAt))).for('update');
     if (!owner) throw new HttpError(401, 'not-signed-in', 'Log in to continue.');
     return change(tx);
   });
+}
 
+/** @param {(CartItemInput & { unitPricePaise: number, productName: string, packSizeLabel: string })[]} items */
+export function cartVersion(items) {
+  const reviewed = [...items].sort((left, right) => lineKey(left).localeCompare(lineKey(right)))
+    .map(({ productId, packSizeId, quantity, unitPricePaise, productName, packSizeLabel }) => [productId, packSizeId, quantity, unitPricePaise, productName, packSizeLabel]);
+  return createHash('sha256').update(JSON.stringify(reviewed)).digest('hex');
+}
+
+/** @param {Transaction} tx @param {string} customerId */
+export const clearCart = (tx, customerId) => tx.delete(cartItems).where(eq(cartItems.customerId, customerId));
+
+/**
+ * Revalidates the locked Cart and builds the snapshots only after every item passes.
+ * @param {Transaction} tx @param {string} customerId @param {string} reviewedVersion
+ */
+export async function cartForCheckout(tx, customerId, reviewedVersion) {
+  const items = await tx.select().from(cartItems).where(eq(cartItems.customerId, customerId)).orderBy(...cartOrder);
+  if (cartVersion(items) !== reviewedVersion) throw new HttpError(409, 'cart-updated', 'Your Cart changed after you opened Checkout. Review it and try again.');
+  if (!items.length) throw new HttpError(409, 'cart-empty', 'Add something to your Cart before Checkout.');
+  const catalog = await lockProducts(tx, items);
+  const changes = [];
+  const lines = [];
+  for (const { productId, packSizeId, productName, packSizeLabel, quantity, unitPricePaise } of items) {
+    const offer = offerFor(catalog.get(productId), packSizeId);
+    const currentUnitPricePaise = offer.pack?.pricePaise ?? null;
+    const line = { productId, packSizeId, quantity };
+    if (offer.status !== 'available') {
+      changes.push({ ...line, productName, packSizeLabel, code: offer.status, message: cartProblems[offer.status], savedUnitPricePaise: unitPricePaise, currentUnitPricePaise });
+    } else if (currentUnitPricePaise !== unitPricePaise) {
+      changes.push({ ...line, productName, packSizeLabel, code: 'price-changed', message: 'The Pack size price changed.', savedUnitPricePaise: unitPricePaise, currentUnitPricePaise });
+    } else if (offer.product.name !== productName || offer.pack.label !== packSizeLabel) {
+      changes.push({
+        ...line, productName, packSizeLabel, code: 'product-details-changed', message: 'The Product name or Pack size label changed.',
+        currentProductName: offer.product.name, currentPackSizeLabel: offer.pack.label,
+      });
+    } else {
+      lines.push({
+        ...line, productName: offer.product.name, packSizeLabel: offer.pack.label,
+        unitPricePaise, lineTotalPaise: unitPricePaise * quantity,
+      });
+    }
+  }
+  if (changes.length) {
+    throw new HttpError(409, 'cart-changed', 'Review the changes in your Cart before Checkout.', undefined, { changes });
+  }
+  return { lines, totalPaise: lines.reduce((total, line) => total + line.lineTotalPaise, 0) };
+}
+
+/** @param {import('../db/client.js').Database} database */
+export function createCart({ db }) {
   /** @param {Transaction} tx @param {string} customerId */
   async function savedItems(tx, customerId) {
     const saved = await tx.select().from(cartItems).where(eq(cartItems.customerId, customerId));
@@ -136,7 +186,7 @@ export function createCart({ db }) {
     get: (customerId) => readCart(db, customerId),
 
     /** @param {string} customerId @param {CartItemInput} item @param {'add' | 'set'} mode */
-    change: (customerId, item, mode) => edit(customerId, async (tx) => {
+    change: (customerId, item, mode) => withCartWrite(db, customerId, async (tx) => {
       const catalog = await lockProducts(tx, [item]);
       const problem = await writeItem(tx, customerId, item, catalog.get(item.productId), await savedItems(tx, customerId), mode);
       if (problem) throw new HttpError(409, problem, cartProblems[problem]);
@@ -144,7 +194,7 @@ export function createCart({ db }) {
     }),
 
     /** @param {string} customerId @param {CartItemKey} item */
-    remove: (customerId, item) => edit(customerId, async (tx) => {
+    remove: (customerId, item) => withCartWrite(db, customerId, async (tx) => {
       await tx.delete(cartItems).where(sameItem(customerId, item));
       return readCart(tx, customerId);
     }),
@@ -153,7 +203,7 @@ export function createCart({ db }) {
     merge: (customerId, { mergeId, items }) => {
       const lines = combinedItems(items);
       const itemHash = createHash('sha256').update(JSON.stringify(lines)).digest('hex');
-      return edit(customerId, async (tx) => {
+      return withCartWrite(db, customerId, async (tx) => {
         const [receipt] = await tx.select().from(cartMerges)
           .where(and(eq(cartMerges.customerId, customerId), eq(cartMerges.mergeId, mergeId)));
         if (receipt) {

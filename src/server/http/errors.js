@@ -5,12 +5,14 @@ export class HttpError extends Error {
    * @param {string} code
    * @param {string} message
    * @param {Record<string, string>} [fields] Field-level messages the admin panel and website show next to each input.
+   * @param {object} [details] Structured information for an error, such as the list of changes blocking Checkout.
    */
-  constructor(status, code, message, fields) {
+  constructor(status, code, message, fields, details) {
     super(message);
     this.status = status;
     this.code = code;
     this.fields = fields;
+    this.details = details;
   }
 }
 
@@ -18,7 +20,8 @@ export class HttpError extends Error {
 export function errorHandler(error, request, response, next) {
   if (response.headersSent) return next(error);
   if (error instanceof HttpError) {
-    return response.status(error.status).json({ error: { code: error.code, message: error.message, ...(error.fields && { fields: error.fields }) } });
+    const { status, code, message, fields, details } = error;
+    return response.status(status).json({ error: { code, message, ...(fields && { fields }), ...(details && { details }) } });
   }
   if (error?.type === 'entity.parse.failed') {
     return response.status(400).json({ error: { code: 'invalid-json', message: 'The request body could not be read.' } });

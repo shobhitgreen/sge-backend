@@ -7,8 +7,9 @@ const customerNotFound = () => new HttpError(404, 'not-found', 'There is no such
 /** @param {{
  *   customers: ReturnType<typeof import('../customers/staff-customers.js').createStaffCustomers>,
  *   addresses: ReturnType<typeof import('../customers/delivery-addresses.js').createDeliveryAddresses>,
+ *   orders: Pick<ReturnType<typeof import('../orders/customer-orders.js').createCustomerOrders>, 'list'>,
  * }} dependencies */
-export function staffCustomerRoutes({ customers, addresses }) {
+export function staffCustomerRoutes({ customers, addresses, orders }) {
   const router = Router();
 
   router.use((request, response, next) => {
@@ -29,7 +30,8 @@ export function staffCustomerRoutes({ customers, addresses }) {
   router.get('/:id', async (request, response) => {
     const customer = await customers.find(request.params.id);
     if (!customer) throw customerNotFound();
-    response.json({ customer, addresses: await addresses.list(customer.id) });
+    const [savedAddresses, orderHistory] = await Promise.all([addresses.list(customer.id), orders.list(customer.id)]);
+    response.json({ customer, addresses: savedAddresses, orders: orderHistory });
   });
 
   router.post('/:id/deactivate', async (request, response) => {

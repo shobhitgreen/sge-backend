@@ -7,6 +7,7 @@ import { FormAlert, FormSuccess } from '@/components/ui/form-alert.jsx';
 import { api } from '@/lib/api';
 import { canEdit } from '@/lib/areas';
 import { Link } from '@/lib/route.jsx';
+import { formatRupees } from '../../server/products/prices.js';
 
 const endpoint = '/admin/customers';
 const dateFormat = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -163,10 +164,39 @@ function CustomerDetails({ id, editable }) {
           </section>
           <section aria-labelledby="customer-orders" className="rounded-md border border-border p-4">
             <h2 id="customer-orders" className="font-semibold">Orders</h2>
-            <p className="mt-2 text-sm text-muted">Order history will be available after Checkout is built.</p>
+            {data.orders.length === 0 ? <p className="mt-2 text-sm text-muted">No Orders yet.</p> : (
+              <ul className="mt-2 divide-y divide-border">
+                {data.orders.map((order) => <CustomerOrder key={order.orderNumber} order={order} />)}
+              </ul>
+            )}
           </section>
         </div>
       )}
     </>
+  );
+}
+
+function CustomerOrder({ order }) {
+  const { recipientName, line1, line2, city, state, pinCode } = order.deliveryAddress;
+  return (
+    <li className="py-2">
+      <details>
+        <summary className="cursor-pointer py-1 text-sm">
+          <span className="font-semibold">{order.orderNumber}</span>{' · '}
+          <span className="capitalize">{order.status}</span>{' · '}
+          {formatRupees(order.totalPaise)} {order.priceLabel}{' · '}
+          {dateFormat.format(new Date(order.placedAt))}
+        </summary>
+        <ul className="mt-2 grid gap-1 text-sm">
+          {order.lines.map((line) => (
+            <li key={`${line.productId}:${line.packSizeId}`}>
+              {line.productName}, {line.packSizeLabel} × {line.quantity} · {formatRupees(line.lineTotalPaise)}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 text-sm text-muted">Delivery to {[recipientName, line1, line2, city, state, pinCode].filter(Boolean).join(', ')}</p>
+        {order.cancellationReason && <p className="mt-1 text-sm text-muted">Cancellation reason · {order.cancellationReason}</p>}
+      </details>
+    </li>
   );
 }

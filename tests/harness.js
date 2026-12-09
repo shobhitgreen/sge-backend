@@ -82,6 +82,8 @@ export async function startApp(options = {}) {
     deactivateCustomer: (id) => database.db.execute(sql`update customers set deactivated_at = now() where id = ${id}`),
     /** Advances an existing session past its expiry without waiting a day. */
     expireCustomerSessions: (id) => database.db.execute(sql`update customer_sessions set expires_at = now() - interval '1 day' where customer_id = ${id}`),
+    /** Sets up fulfilment states before Staff Order management exists. Assertions still use HTTP. */
+    setOrderStatus: (number, status) => database.db.execute(sql`update orders set status = ${status} where order_number = ${number}`),
     /** Creates the Super Admin with the setup command and returns a client logged in as them. */
     signedInSuperAdmin,
     /** Has the Super Admin create `priya`, then returns clients logged in as each of them. */

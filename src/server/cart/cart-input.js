@@ -1,11 +1,8 @@
-import { isUuid } from '../db/ids.js';
+import { isUuidString } from '../db/ids.js';
 import { HttpError } from '../http/errors.js';
 
 export const maxCartQuantity = 999;
 export const maxCartLines = 100;
-
-/** @param {unknown} value @returns {value is string} */
-const isCartId = (value) => typeof value === 'string' && value.length === 36 && isUuid(value);
 
 /**
  * @typedef {{ productId: string, packSizeId: string }} CartItemKey
@@ -16,8 +13,8 @@ const isCartId = (value) => typeof value === 'string' && value.length === 36 && 
 export function cartItemKey(input) {
   const { productId, packSizeId } = input ?? {};
   const fields = {};
-  if (!isCartId(productId)) fields.productId = 'Choose a Product.';
-  if (!isCartId(packSizeId)) fields.packSizeId = 'Choose a Pack size.';
+  if (!isUuidString(productId)) fields.productId = 'Choose a Product.';
+  if (!isUuidString(packSizeId)) fields.packSizeId = 'Choose a Pack size.';
   if (Object.keys(fields).length) throw new HttpError(400, 'invalid-input', 'Check the highlighted fields.', fields);
   return { productId: productId.toLowerCase(), packSizeId: packSizeId.toLowerCase() };
 }
@@ -36,7 +33,7 @@ export const cartItemInput = (input) => ({ ...cartItemKey(input), quantity: cart
 /** @param {any} input */
 export function cartMergeInput(input) {
   const { mergeId, items } = input ?? {};
-  if (!isCartId(mergeId)) {
+  if (!isUuidString(mergeId)) {
     throw new HttpError(400, 'invalid-input', 'Send a valid merge ID.', { mergeId: 'Send a UUID for this merge.' });
   }
   if (!Array.isArray(items)) {
