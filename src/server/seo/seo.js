@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { isDeepStrictEqual } from 'node:util';
 import { seedSeo } from '../../../content/seed/seo.js';
 import { blogPosts, products, projects, siteSeo } from '../db/schema.js';
@@ -32,6 +32,17 @@ export function createSeo({ db }, images, website) {
       return rows.flatMap(({ slug }) => typeof slug === 'string' && !slugFormProblem(slug) ? [`/${place}/${slug}`] : []);
     }));
     return [...Object.values(fixedSeoPages), ...itemPaths.flat()];
+  }
+
+  async function refreshAllPages() {
+    const paths = await sitemap();
+    // Match the website revalidation endpoint's maximum request size.
+    const batchSize = 50;
+    for (let start = 0; start < paths.length; start += batchSize) {
+      const status = await website.refresh(paths.slice(start, start + batchSize));
+      if (status !== 'refreshed') return status;
+    }
+    return 'refreshed';
   }
 
   /** @param {{published: unknown, key: string}[]} rows @param {SeoFields | null} selected */
@@ -84,7 +95,7 @@ export function createSeo({ db }, images, website) {
       if (!row) throw new HttpError(409, 'no-draft', 'Save the SEO Draft before publishing.');
       return {
         page: (await describeRows([row], [key]))[0],
-        website: await website.refresh(key === 'defaults' ? await sitemap() : [fixedSeoPages[key]]),
+        website: key === 'defaults' ? await refreshAllPages() : await website.refresh([fixedSeoPages[key]]),
       };
     },
     /** @param {string} key */
@@ -105,7 +116,11 @@ export function createSeo({ db }, images, website) {
       const rows = await db.insert(siteSeo).values(Object.entries(seedSeo).map(([key, text]) => {
         const values = { ...emptySeo, ...text };
         return { key, draft: values, published: values };
-      })).onConflictDoNothing().returning({ key: siteSeo.key });
+      })).onConflictDoUpdate({
+        target: siteSeo.key,
+        set: { published: sql`excluded.published` },
+        setWhere: isNull(siteSeo.published),
+      }).returning({ key: siteSeo.key });
       return rows.map(({ key }) => key === 'defaults' ? null : fixedSeoPages[key]).filter(Boolean);
     },
     /** @param {'projects' | 'learn'} place @param {string} importKey @param {Pick<SeoFields, 'title' | 'description'>} text */

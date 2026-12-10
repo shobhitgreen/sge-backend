@@ -168,7 +168,7 @@ export function createProducts({ database: { db }, images, website, removeFaqs }
     db,
     table: /** @type {any} */ (products),
     clean,
-    pagesShowingIt: (copies) => [...pagesShowingProducts, ...copies.filter(({ seo }) => seo).map(({ slug }) => `/products/${slug}`)],
+    pagesShowingIt: (copies) => [...pagesShowingProducts, ...copies.map(({ slug }) => `/products/${slug}`)],
     preserveDraftSeo: true,
     website,
   });

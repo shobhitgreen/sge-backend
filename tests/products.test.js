@@ -260,12 +260,12 @@ test('Products need the Products Permission: view to see them, edit to change th
   assert.equal((await staff.post(`/api/admin/products/${product.id}/unpublish`)).status, 200);
 });
 
-test('publishing a Product refreshes the Products page', async () => {
+test('publishing a Product refreshes the Products page and Product detail SEO', async () => {
   const website = await startFakeWebsite();
   const app = await startApp({ config: { website: website.config } });
   const superAdmin = await app.signedInSuperAdmin();
 
   await publishedProduct(superAdmin, dryFertilizer);
 
-  assert.deepEqual(website.requests.map(({ body }) => body), [{ paths: ['/products'] }]);
+  assert.deepEqual(website.requests.map(({ body }) => body), [{ paths: ['/products', '/products/dry-fertilizer'] }]);
 });
