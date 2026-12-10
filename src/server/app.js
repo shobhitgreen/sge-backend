@@ -3,6 +3,7 @@ import { createCart } from './cart/cart.js';
 import { createCustomers } from './customers/customers.js';
 import { createDeliveryAddresses } from './customers/delivery-addresses.js';
 import { createStaffCustomers } from './customers/staff-customers.js';
+import { createEnquiries } from './enquiries/enquiries.js';
 import { errorHandler, HttpError } from './http/errors.js';
 import { originCheck } from './http/origin-check.js';
 import { anyAreaPermission, areaPermission, signedInStaff, superAdminOnly } from './http/admin-guards.js';
@@ -16,6 +17,7 @@ import { staffBlogCommentRoutes } from './routes/blog-comments.js';
 import { createCustomerOrders } from './orders/customer-orders.js';
 import { createStaffOrders } from './orders/staff-orders.js';
 import { customerRoutes } from './routes/customers.js';
+import { publicEnquiryRoutes, staffEnquiryRoutes } from './routes/enquiries.js';
 import { imageRoutes } from './routes/images.js';
 import { faqRoutes } from './routes/faqs.js';
 import { productRoutes } from './routes/products.js';
@@ -62,6 +64,7 @@ export function createApp({ database, config }) {
   const addresses = createDeliveryAddresses(database);
   const orders = createCustomerOrders(database);
   const blogComments = createBlogComments(database);
+  const enquiries = createEnquiries(database);
   app.use('/api/customer', customerRoutes({
     customers: createCustomers(database),
     addresses,
@@ -74,7 +77,9 @@ export function createApp({ database, config }) {
   app.use('/api/admin/settings', signedIn, settingsRoutes({ staffAuth }));
   app.use('/api/admin/staff', signedIn, superAdminOnly, staffMemberRoutes({ staffMembers: createStaffMembers(database) }));
   app.use('/api/admin/images', signedIn, anyAreaPermission, imageRoutes({ images }));
-  for (const area of areas) app.use(`/api/admin/${area}`, signedIn, areaPermission(area));
+  // Opening an Enquiry records its read status and still only requires view permission.
+  for (const area of areas.filter((area) => area !== 'enquiries')) app.use(`/api/admin/${area}`, signedIn, areaPermission(area));
+  app.use('/api/admin/enquiries', signedIn, staffEnquiryRoutes(enquiries));
   app.use('/api/admin/customers', staffCustomerRoutes({ customers: createStaffCustomers(database), addresses, orders }));
   app.use('/api/admin/orders', staffOrderRoutes(createStaffOrders(database)));
   const content = createContent({ database, images, website: createWebsiteNotifier(config.website ?? null) });
@@ -100,6 +105,7 @@ export function createApp({ database, config }) {
     listName: 'albums',
     notFound: 'There is no such custom Album.',
   }));
+  app.use('/api/public/enquiries', publicEnquiryRoutes(enquiries));
   app.use('/api/public', publicContentRoutes(content, blogComments));
   app.use('/api', () => {
     throw new HttpError(404, 'not-found', 'There is nothing at this address.');

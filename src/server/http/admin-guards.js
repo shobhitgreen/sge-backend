@@ -25,10 +25,11 @@ const levelFor = (request) => (readMethods.has(request.method) ? 'view' : 'edit'
 /**
  * Guards every route in an area. Use after `signedInStaff`.
  * @param {import('../staff/permissions.js').Area} area
+ * @param {import('../staff/permissions.js').Level} [requiredLevel] Override the HTTP method's usual level.
  * @returns {import('express').RequestHandler}
  */
-export const areaPermission = (area) => (request, response, next) => {
-  const level = levelFor(request);
+export const areaPermission = (area, requiredLevel) => (request, response, next) => {
+  const level = requiredLevel ?? levelFor(request);
   if (!hasPermission(response.locals.staff, area, level)) {
     throw new HttpError(403, 'no-permission', `You don't have Permission to ${level} this area.`);
   }

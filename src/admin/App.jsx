@@ -7,6 +7,7 @@ import { AreaPage } from '@/pages/AreaPage.jsx';
 import { BlogPage } from '@/pages/BlogPage.jsx';
 import { CustomersPage } from '@/pages/CustomersPage.jsx';
 import { Dashboard } from '@/pages/Dashboard.jsx';
+import { EnquiriesPage } from '@/pages/EnquiriesPage.jsx';
 import { FaqsPage } from '@/pages/FaqsPage.jsx';
 import { GalleryPage } from '@/pages/GalleryPage.jsx';
 import { ImagesPage } from '@/pages/ImagesPage.jsx';
@@ -22,7 +23,7 @@ import { TeamPage } from '@/pages/TeamPage.jsx';
  * Areas that have their own screen; the rest show a placeholder until they are built. Each gets the Staff member and
  * `detail`, the rest of the address after the area, such as the FAQ place in `/faqs/general`.
  */
-const areaPages = { blog: BlogPage, customers: CustomersPage, orders: OrdersPage, products: ProductsPage, projects: ProjectsPage, gallery: GalleryPage, team: TeamPage, faqs: FaqsPage };
+const areaPages = { blog: BlogPage, customers: CustomersPage, enquiries: EnquiriesPage, orders: OrdersPage, products: ProductsPage, projects: ProjectsPage, gallery: GalleryPage, team: TeamPage, faqs: FaqsPage };
 const implementedAreas = new Set(Object.keys(areaPages));
 
 export function App() {

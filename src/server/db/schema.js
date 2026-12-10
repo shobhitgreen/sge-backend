@@ -162,6 +162,29 @@ export const blogCommentReplies = pgTable('blog_comment_replies', {
   index('blog_comment_replies_comment_index').on(table.commentId, table.createdAt, table.id),
 ]);
 
+export const enquiries = pgTable('enquiries', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  email: text('email').notNull(),
+  message: text('message').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  readAt: timestamp('read_at', { withTimezone: true }),
+  handledAt: timestamp('handled_at', { withTimezone: true }),
+}, (table) => [
+  index('enquiries_created_at_index').on(table.createdAt, table.id),
+]);
+
+export const enquiryNotes = pgTable('enquiry_notes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  enquiryId: uuid('enquiry_id').notNull().references(() => enquiries.id, { onDelete: 'cascade' }),
+  staffId: uuid('staff_id').references(() => staff.id, { onDelete: 'set null' }),
+  staffName: text('staff_name').notNull(),
+  text: text('text').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('enquiry_notes_enquiry_id_index').on(table.enquiryId, table.createdAt, table.id),
+]);
+
 export const customerSessions = pgTable('customer_sessions', {
   id: uuid('id').primaryKey().defaultRandom(),
   customerId: uuid('customer_id').notNull().references(() => customers.id, { onDelete: 'cascade' }),
