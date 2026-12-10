@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, ImageIcon, PackagePlus, Plus, X } from 'lucide-reac
 import { PageHeader } from '@/components/AdminLayout.jsx';
 import { FaqsLink } from '@/components/FaqsLink.jsx';
 import { ImageListPicker } from '@/components/images/ImagePicker.jsx';
+import { SeoDetails, seoFromForm } from '@/components/SeoFields.jsx';
 import { PublishingControls, PublishingMessages, StatusBadge, usePublishableList } from '@/components/publishing.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Field } from '@/components/ui/field.jsx';
@@ -128,6 +129,7 @@ const packSizeRow = (packSize) => ({
 
 function ProductForm({ title, staff, initial, onSave, onCancel }) {
   const [name, setName] = useState(initial?.name ?? '');
+  const [seoImage, setSeoImage] = useState(initial?.seo?.image ?? null);
   const [slug, setSlug] = useState(initial?.slug ?? '');
   const [slugEdited, setSlugEdited] = useState(Boolean(initial));
   const [kind, setKind] = useState(initial?.kind ?? 'orderable');
@@ -147,6 +149,7 @@ function ProductForm({ title, staff, initial, onSave, onCancel }) {
     try {
       await onSave({
         name,
+        seo: seoFromForm(form, seoImage),
         slug: shownSlug,
         description: form.get('description'),
         kind,
@@ -197,6 +200,7 @@ function ProductForm({ title, staff, initial, onSave, onCancel }) {
           {errors.kind && <p className="text-sm text-rose-800">{errors.kind}</p>}
         </fieldset>
         <Field label="Description" name="description" multiline defaultValue={initial?.description} required maxLength={maxDescriptionLength} error={errors.description} />
+        <SeoDetails initial={initial?.seo} image={seoImage} setImage={setSeoImage} imagesEditable={canEditImages(staff)} errors={errors} />
         <ImageListPicker label="Images (the first is shown on the Products page)" value={images} onChange={setImages} editable={canEditImages(staff)} max={maxProductImages} />
         <FormAlert>{errors.imageIds}</FormAlert>
         <Field

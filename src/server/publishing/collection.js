@@ -31,12 +31,13 @@ import { importedContent } from '../db/schema.js';
  *   pagesShowingIt: PagesShowingIt,
  *   website: import('./website.js').WebsiteNotifier,
  *   within?: { key: string, value: string },
+ *   preserveDraftSeo?: boolean,
  * }} options
  *   `within` names the column and value of one list, for content kept in several separately ordered lists:
  *   items outside it are invisible to this collection, and new items join it.
  *   `clean` checks and tidies a Draft; it is given the id of the item being edited, if any.
  */
-export function createPublishableCollection({ db, table, clean, pagesShowingIt, website, within }) {
+export function createPublishableCollection({ db, table, clean, pagesShowingIt, website, within, preserveDraftSeo = false }) {
   const ordered = [asc(table.position), asc(table.createdAt)];
   const withinFilter = within ? eq(table[within.key], within.value) : undefined;
   const withinValues = within ? { [within.key]: within.value } : {};
@@ -165,8 +166,11 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
       if (!isUuid(id)) return { result: 'not-found' };
       const cleaned = await clean(input, id);
       if ('problems' in cleaned) return { result: 'invalid', problems: cleaned.problems };
+      const draft = preserveDraftSeo && !Object.hasOwn(cleaned.value, 'seo')
+        ? sql`case when ${table.draft} ? 'seo' then ${JSON.stringify(cleaned.value)}::jsonb || jsonb_build_object('seo', ${table.draft}->'seo') else ${JSON.stringify(cleaned.value)}::jsonb end`
+        : cleaned.value;
       return changeOne(id, async () => (await db.update(table)
-        .set({ draft: cleaned.value, updatedAt: new Date() })
+        .set({ draft, updatedAt: new Date() })
         .where(thisItem(id))
         .returning())[0]);
     },

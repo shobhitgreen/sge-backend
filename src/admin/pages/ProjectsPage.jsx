@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, FolderPlus, ImageIcon, Plus, X } from 'lucide-react
 import { PageHeader } from '@/components/AdminLayout.jsx';
 import { FaqsLink } from '@/components/FaqsLink.jsx';
 import { ImageListPicker, ImagePicker } from '@/components/images/ImagePicker.jsx';
+import { SeoDetails, seoFromForm } from '@/components/SeoFields.jsx';
 import { PublishingControls, PublishingMessages, StatusBadge, usePublishableList } from '@/components/publishing.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Field } from '@/components/ui/field.jsx';
@@ -121,6 +122,7 @@ function ProjectCard({ list, index, staff, editable }) {
 
 function ProjectForm({ title, staff, initial, onSave, onCancel }) {
   const [projectTitle, setProjectTitle] = useState(initial?.title ?? '');
+  const [seoImage, setSeoImage] = useState(initial?.seo?.image ?? null);
   const [slug, setSlug] = useState(initial?.slug ?? '');
   const [slugEdited, setSlugEdited] = useState(Boolean(initial));
   const [keyFigures, setKeyFigures] = useState((initial?.keyFigures ?? []).map(figureRow));
@@ -143,6 +145,7 @@ function ProjectForm({ title, staff, initial, onSave, onCancel }) {
     try {
       await onSave({
         title: projectTitle,
+        seo: seoFromForm(form, seoImage),
         slug: shownSlug,
         status: text('status'),
         region: text('region'),
@@ -195,6 +198,7 @@ function ProjectForm({ title, staff, initial, onSave, onCancel }) {
           </div>
           <Field label="Location (full address)" name="location" defaultValue={initial?.location} autoComplete="off" required maxLength={maxLocationLength} error={errors.location} />
           <Field label="Summary (shown in the Projects list)" name="summary" multiline defaultValue={initial?.summary} required maxLength={maxSummaryLength} error={errors.summary} />
+          <SeoDetails initial={initial?.seo} image={seoImage} setImage={setSeoImage} imagesEditable={imagesEditable} errors={errors} />
           <Field label="Introduction (shown at the top of the Project page; leave a blank line between paragraphs)" name="intro" multiline defaultValue={initial?.intro} maxLength={maxLongTextLength} error={errors.intro} />
         </div>
 

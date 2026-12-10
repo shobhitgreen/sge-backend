@@ -6,12 +6,13 @@ import { HttpError } from '../http/errors.js';
 import { createPublishableCollection } from '../publishing/collection.js';
 import { createUniqueSlugs } from '../publishing/unique-slugs.js';
 import { slugFormProblem } from '../publishing/slugs.js';
+import { cleanSeo, describeSeo } from '../seo/fields.js';
 import { blogText, cleanBlogBody } from './blocks.js';
 import { createBlogCategories } from './categories.js';
 
 /**
  * @typedef {{ title: string, slug: string, excerpt: string, author: string, publishDate: string, tags: string[],
- *   categoryId: string, coverImageId: string | null, body: import('./blocks.js').BlogBlock[] }} PostContent
+ *   categoryId: string, coverImageId: string | null, body: import('./blocks.js').BlogBlock[], seo?: import('../seo/fields.js').SeoFields }} PostContent
  * @typedef {import('../publishing/collection.js').Row} Row
  * @typedef {import('../images/images.js').Image} Image
  */
@@ -70,24 +71,29 @@ export function createBlog({ database, images, website }) {
     const found = await images.byIds([...(coverId ? [coverId] : []), ...inlineIds]);
     if (coverImageId !== null && (!coverId || !found.has(coverId))) problems.coverImageId = 'Choose a cover image from the image library.';
     if (inlineIds.some((imageId) => !found.has(imageId))) problems.body = 'Choose inline images from the image library.';
+    const seo = input?.seo === undefined ? null : await cleanSeo(input.seo, images);
+    if (seo && 'problems' in seo) Object.assign(problems, seo.problems);
     if (Object.keys(problems).length) return { problems };
     return { value: {
       title, slug: /** @type {{slug:string}} */ (slug).slug, excerpt: input.excerpt.trim(),
       author: author.trim(), publishDate, categoryId: category.id, coverImageId: coverId,
       tags: [...new Set(/** @type {string[]} */ (tags).map((tag) => tag.trim()))],
       body: /** @type {{ value: PostContent['body'] }} */ (body).value,
+      ...(seo && 'value' in seo && { seo: seo.value }),
     } };
   }
 
   const collection = createPublishableCollection({
     db, table: /** @type {any} */ (blogPosts), clean, website,
     pagesShowingIt: (copies) => pagesShowingBlogPosts(copies.map(({ slug }) => slug)),
+    preserveDraftSeo: true,
   });
 
   /** @param {unknown[]} copies @param {boolean} [includeBody] */
   async function loadDetails(copies, includeBody = true) {
     const ids = /** @type {PostContent[]} */ (copies.filter(Boolean)).flatMap((copy) => [
       ...(copy.coverImageId ? [copy.coverImageId] : []),
+      ...(copy.seo?.imageId ? [copy.seo.imageId] : []),
       ...(includeBody ? copy.body.flatMap((block) => block.type === 'image' ? [block.imageId] : []) : []),
     ]);
     const [foundImages, foundCategories] = await Promise.all([images.byIds(ids), categories.list()]);
@@ -96,9 +102,10 @@ export function createBlog({ database, images, website }) {
       foundCategories,
       /** @param {unknown} copy */
       describe(copy) {
-        const { coverImageId, categoryId, body, ...fields } = /** @type {PostContent} */ (copy);
+        const { coverImageId, categoryId, body, seo, ...fields } = /** @type {PostContent} */ (copy);
         return {
           ...fields, category: byCategory.get(categoryId), coverImage: coverImageId ? foundImages.get(coverImageId) ?? null : null,
+          ...(seo && { seo: describeSeo(seo, foundImages) }),
           ...(includeBody && { body: body.map((block) => block.type === 'image' ? { ...block, image: foundImages.get(block.imageId) ?? null } : block) }),
         };
       },

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PageHeader } from '@/components/AdminLayout.jsx';
 import { ImagePicker } from '@/components/images/ImagePicker.jsx';
+import { SeoDetails, seoFromForm } from '@/components/SeoFields.jsx';
 import { PublishingControls, PublishingMessages, StatusBadge, usePublishableList } from '@/components/publishing.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Field } from '@/components/ui/field.jsx';
@@ -143,6 +144,7 @@ function PostForm({ categories, staff, initial, onSave, onCancel }) {
   const [title, setTitle] = useState(initial?.title ?? '');
   const [slug, setSlug] = useState(initial?.slug);
   const [cover, setCover] = useState(initial?.coverImage ?? null);
+  const [seoImage, setSeoImage] = useState(initial?.seo?.image ?? null);
   const [tags, setTags] = useState(initial?.tags ?? []);
   const [blocks, setBlocks] = useState(() => (initial?.body ?? [{ type: 'paragraph', text: '' }]).map((block) => ({ ...blankBlock(block.type), ...block })));
   const [kind, setKind] = useState('paragraph');
@@ -160,6 +162,7 @@ function PostForm({ categories, staff, initial, onSave, onCancel }) {
         title, slug, excerpt: form.get('excerpt'), categoryId: form.get('categoryId'),
         publishDate: form.get('publishDate') || undefined, tags: tags.map((tag) => tag.trim()).filter(Boolean),
         coverImageId: cover?.id ?? null,
+        seo: seoFromForm(form, seoImage),
         body: blocks.map(({ key, image, ...block }) => block),
       });
     } catch (failure) { setErrors(formErrors(failure)); }
@@ -195,6 +198,7 @@ function PostForm({ categories, staff, initial, onSave, onCancel }) {
       </fieldset>
       <ImagePicker label="Cover image" value={cover} onChange={setCover} editable={imageEditing} />
       <FormAlert>{errors.coverImageId}</FormAlert>
+      <SeoDetails initial={initial?.seo} image={seoImage} setImage={setSeoImage} imagesEditable={imageEditing} errors={errors} />
       <fieldset className="grid gap-3">
         <legend className="font-semibold">Blog Post body</legend>
         {blocks.map((block, index) => (

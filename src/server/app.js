@@ -23,12 +23,14 @@ import { faqRoutes } from './routes/faqs.js';
 import { productRoutes } from './routes/products.js';
 import { publishableRoutes } from './routes/publishable.js';
 import { publicContentRoutes } from './routes/public-content.js';
+import { publicSeoRoutes, staffSeoRoutes } from './routes/seo.js';
 import { settingsRoutes } from './routes/settings.js';
 import { staffAuthRoutes } from './routes/staff-auth.js';
 import { staffCustomerRoutes } from './routes/staff-customers.js';
 import { staffMemberRoutes } from './routes/staff-members.js';
 import { staffOrderRoutes } from './routes/staff-orders.js';
 import { createStaffAuth } from './staff/staff-auth.js';
+import { createSeo } from './seo/seo.js';
 import { createStaffMembers } from './staff/staff-members.js';
 import { areas } from './staff/permissions.js';
 
@@ -82,7 +84,10 @@ export function createApp({ database, config }) {
   app.use('/api/admin/enquiries', signedIn, staffEnquiryRoutes(enquiries));
   app.use('/api/admin/customers', staffCustomerRoutes({ customers: createStaffCustomers(database), addresses, orders }));
   app.use('/api/admin/orders', staffOrderRoutes(createStaffOrders(database)));
-  const content = createContent({ database, images, website: createWebsiteNotifier(config.website ?? null) });
+  const website = createWebsiteNotifier(config.website ?? null);
+  const content = createContent({ database, images, website });
+  const seo = createSeo(database, images, website);
+  app.use('/api/admin/seo', staffSeoRoutes(seo));
   app.use('/api/admin/blog/comments', staffBlogCommentRoutes(blogComments));
   app.use('/api/admin/blog', blogRoutes(content.blog));
   app.use('/api/admin/team', publishableRoutes({
@@ -106,6 +111,7 @@ export function createApp({ database, config }) {
     notFound: 'There is no such custom Album.',
   }));
   app.use('/api/public/enquiries', publicEnquiryRoutes(enquiries));
+  app.use('/api/public', publicSeoRoutes(seo));
   app.use('/api/public', publicContentRoutes(content, blogComments));
   app.use('/api', () => {
     throw new HttpError(404, 'not-found', 'There is nothing at this address.');

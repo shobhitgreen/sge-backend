@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { projects } from '../db/schema.js';
 import { createPublishableCollection } from '../publishing/collection.js';
 import { createUniqueSlugs } from '../publishing/unique-slugs.js';
+import { cleanSeo, describeSeo } from '../seo/fields.js';
 import { optionalText, optionalTextProblem, textProblem } from '../validation.js';
 import {
   maxCaptionLength, maxDecimals, maxDetailImages, maxFigureLabelLength, maxFigureRows, maxFigureTables, maxKeyFigures,
@@ -17,7 +18,7 @@ export const pagesShowingProjects = (slugs) => ['/', '/projects', '/about', '/co
  * @typedef {{ title: string, text: string, rows: Figure[], total: Figure | null }} FigureTable
  * @typedef {{ title: string, text: string, noteTitle: string, noteText: string }} Step
  * @typedef {{
- *   title: string, slug: string, status: string, region: string, location: string, summary: string, intro: string,
+ *   title: string, slug: string, status: string, region: string, location: string, summary: string, intro: string, seo?: import('../seo/fields.js').SeoFields,
  *   keyFiguresTitle: string, keyFigures: Figure[], figureTables: FigureTable[], steps: Step[],
  *   galleryTitle: string, galleryText: string,
  *   heroImageId: string | null, coverImageId: string | null, detailImages: { imageId: string, caption: string }[],
@@ -162,6 +163,8 @@ export function createProjects({ database: { db }, images, website, removeFaqs }
     if (slug && 'problem' in slug) problems.slug = slug.problem;
     else if (!slug && !titleProblem) problems.slug = 'Enter a slug.';
 
+    const seo = input?.seo === undefined ? null : await cleanSeo(input.seo, images);
+    if (seo && 'problems' in seo) Object.assign(problems, seo.problems);
     if (Object.keys(problems).length) return { problems };
     return {
       value: {
@@ -181,6 +184,7 @@ export function createProjects({ database: { db }, images, website, removeFaqs }
         heroImageId,
         coverImageId,
         detailImages: /** @type {{ value: ProjectContent['detailImages'] }} */ (detailImages).value,
+        ...(seo && 'value' in seo && { seo: seo.value }),
       },
     };
   }
@@ -190,13 +194,16 @@ export function createProjects({ database: { db }, images, website, removeFaqs }
     table: /** @type {any} */ (projects),
     clean,
     pagesShowingIt: (liveCopies) => pagesShowingProjects(liveCopies.map(({ slug }) => slug)),
+    preserveDraftSeo: true,
     website,
   });
 
   /** @param {import('../publishing/collection.js').Row[]} rows */
   async function imagesFor(rows) {
     const contents = /** @type {ProjectContent[]} */ (rows.flatMap((row) => [row.draft, row.published]).filter(Boolean));
-    return images.byIds(contents.flatMap(({ heroImageId, coverImageId, detailImages }) => [heroImageId, coverImageId, ...detailImages.map(({ imageId }) => imageId)]).filter(Boolean));
+    return images.byIds(contents.flatMap(({ heroImageId, coverImageId, seo, detailImages }) => [
+      heroImageId, coverImageId, seo?.imageId, ...detailImages.map(({ imageId }) => imageId),
+    ]).filter(Boolean));
   }
 
   /**
@@ -206,9 +213,10 @@ export function createProjects({ database: { db }, images, website, removeFaqs }
    * @returns {ProjectDetails}
    */
   function details(content, found) {
-    const { heroImageId, coverImageId, detailImages, ...rest } = /** @type {ProjectContent} */ (content);
+    const { heroImageId, coverImageId, detailImages, seo, ...rest } = /** @type {ProjectContent} */ (content);
     return {
       ...rest,
+      ...(seo && { seo: describeSeo(seo, found) }),
       heroImage: (heroImageId && found.get(heroImageId)) || null,
       coverImage: (coverImageId && found.get(coverImageId)) || null,
       detailImages: detailImages.filter(({ imageId }) => found.has(imageId)).map(({ imageId, caption }) => ({ image: found.get(imageId), caption })),

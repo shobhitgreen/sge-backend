@@ -14,6 +14,7 @@ import { createImages } from '../server/images/images.js';
 import { storageFromConfig } from '../server/images/storage.js';
 import { pagesShowingProjects } from '../server/projects/projects.js';
 import { createWebsiteNotifier } from '../server/publishing/website.js';
+import { createSeo } from '../server/seo/seo.js';
 
 /**
  * Loads the content the website showed before the backend existed, as Published. Safe to run again: anything
@@ -24,6 +25,7 @@ const database = connect(config.databaseUrl);
 try {
   const images = createImages({ database, storage: storageFromConfig(config.images) });
   const website = createWebsiteNotifier(config.website);
+  const seo = createSeo(database, images, website);
   const { teamMembers, faqs, products, projects, albums, blog } = createContent({ database, images, website });
   /** Website pages showing something this run added. */
   const changedPages = new Set();
@@ -102,6 +104,14 @@ try {
       list.importPublished(faqKey, { question, answer })));
   }
 
+  const seoPages = await seo.importFixed();
+  for (const { key, content } of seedProjects) {
+    seoPages.push(await seo.importItem('projects', key, { title: `${content.title} project`, description: content.summary }));
+  }
+  for (const { key, content } of seedBlogPosts) {
+    seoPages.push(await seo.importItem('learn', key, { title: content.title, description: content.excerpt }));
+  }
+  for (const path of seoPages.filter(Boolean)) changedPages.add(path);
   if (changedPages.size) console.log(`Asking the website to refresh: ${await website.refresh([...changedPages])}.`);
 } finally {
   await database.close();

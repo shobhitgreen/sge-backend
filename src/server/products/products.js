@@ -4,6 +4,7 @@ import { isUuid } from '../db/ids.js';
 import { products } from '../db/schema.js';
 import { createPublishableCollection } from '../publishing/collection.js';
 import { createUniqueSlugs } from '../publishing/unique-slugs.js';
+import { cleanSeo, describeSeo } from '../seo/fields.js';
 import { textProblem } from '../validation.js';
 import {
   maxBenefitLength, maxBenefits, maxDescriptionLength, maxLinkLabelLength, maxLinkLength, maxPackSizeLabelLength,
@@ -19,6 +20,7 @@ const pagesShowingProducts = ['/products'];
  * @typedef {{
  *   name: string, slug: string, description: string, imageIds: string[], benefits: string[], kind: ProductKind,
  *   quotationLink: boolean, learnMore: Link | null, packSizes: PackSize[],
+ *   seo?: import('../seo/fields.js').SeoFields,
  * }} ProductContent
  * @typedef {import('../images/images.js').Image} Image
  * @typedef {Omit<ProductContent, 'imageIds'> & { images: Image[] }} ProductDetails
@@ -143,6 +145,8 @@ export function createProducts({ database: { db }, images, website, removeFaqs }
     if (slug && 'problem' in slug) problems.slug = slug.problem;
     else if (!slug && !nameProblem) problems.slug = 'Enter a slug.';
 
+    const seo = input?.seo === undefined ? null : await cleanSeo(input.seo, images);
+    if (seo && 'problems' in seo) Object.assign(problems, seo.problems);
     if (Object.keys(problems).length) return { problems };
     return {
       value: {
@@ -155,6 +159,7 @@ export function createProducts({ database: { db }, images, website, removeFaqs }
         quotationLink: kind === 'display-only' && quotationLink,
         learnMore: /** @type {{ value: Link | null }} */ (learnMore).value,
         packSizes: /** @type {{ value: PackSize[] }} */ (packSizes).value,
+        ...(seo && 'value' in seo && { seo: seo.value }),
       },
     };
   }
@@ -163,14 +168,15 @@ export function createProducts({ database: { db }, images, website, removeFaqs }
     db,
     table: /** @type {any} */ (products),
     clean,
-    pagesShowingIt: pagesShowingProducts,
+    pagesShowingIt: (copies) => [...pagesShowingProducts, ...copies.filter(({ seo }) => seo).map(({ slug }) => `/products/${slug}`)],
+    preserveDraftSeo: true,
     website,
   });
 
   /** @param {import('../publishing/collection.js').Row[]} rows */
   async function imagesFor(rows) {
     const contents = /** @type {ProductContent[]} */ (rows.flatMap((row) => [row.draft, row.published]).filter(Boolean));
-    return images.byIds(contents.flatMap(({ imageIds }) => imageIds));
+    return images.byIds(contents.flatMap(({ imageIds, seo }) => seo?.imageId ? [...imageIds, seo.imageId] : imageIds));
   }
 
   /**
@@ -180,8 +186,8 @@ export function createProducts({ database: { db }, images, website, removeFaqs }
    * @returns {ProductDetails}
    */
   function details(content, found) {
-    const { imageIds, ...rest } = /** @type {ProductContent} */ (content);
-    return { ...rest, images: imageIds.map((imageId) => found.get(imageId)).filter(Boolean) };
+    const { imageIds, seo, ...rest } = /** @type {ProductContent} */ (content);
+    return { ...rest, ...(seo && { seo: describeSeo(seo, found) }), images: imageIds.map((imageId) => found.get(imageId)).filter(Boolean) };
   }
 
   /** @param {import('../publishing/collection.js').Row} row @param {Map<string, Image>} found @returns {Product} */

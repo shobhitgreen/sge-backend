@@ -61,6 +61,12 @@ export const importedContent = pgTable('imported_content', {
   importedAt: timestamp('imported_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const siteSeo = pgTable('site_seo', {
+  key: text('key').primaryKey(),
+  draft: jsonb('draft').notNull(),
+  published: jsonb('published'),
+});
+
 export const teamMembers = pgTable('team_members', publishable(), (table) => [
   uniqueIndex('team_members_import_key_unique').on(table.importKey),
   index('team_members_position_index').on(table.position),
