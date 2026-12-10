@@ -145,7 +145,7 @@ function EnquiryDetail({ id, editable }) {
             </li>)}
           </ul>
           {editable && <form className="mt-4 grid max-w-xl gap-2" onSubmit={addNote}>
-            <Field label="New internal note" name="text" multiline maxLength={2000} error={noteError} required />
+            <Field label="New internal note" name="text" multiline maxLength={2000} error={noteError} disabled={busy} required />
             <Button type="submit" className="justify-self-start" disabled={busy}>Add note</Button>
           </form>}
         </section>

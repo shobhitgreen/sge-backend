@@ -1,7 +1,18 @@
+import { DrizzleQueryError } from 'drizzle-orm';
 import { Router } from 'express';
 import { enquiryPageSize } from '../enquiries/enquiries.js';
 import { areaPermission } from '../http/admin-guards.js';
 import { HttpError } from '../http/errors.js';
+
+/** @type {import('express').ErrorRequestHandler} */
+function protectEnquiryText(error, request, response, next) {
+  // Drizzle includes bound values in query errors. Enquiries contain contact details and private notes.
+  if (!(error instanceof DrizzleQueryError)) return next(error);
+  const cause = error.cause;
+  const code = cause && typeof cause === 'object' && 'code' in cause ? cause.code : null;
+  const sqlState = typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) ? ` (${code})` : '';
+  next(new Error(`Enquiries database operation failed${sqlState}.`));
+}
 
 /** @param {ReturnType<typeof import('../enquiries/enquiries.js').createEnquiries>} enquiries */
 export function publicEnquiryRoutes(enquiries) {
@@ -10,6 +21,7 @@ export function publicEnquiryRoutes(enquiries) {
     await enquiries.submit(request.body ?? {});
     response.status(201).json({ message: 'Your Enquiry was received.' });
   });
+  router.use(protectEnquiryText);
   return router;
 }
 
@@ -38,5 +50,6 @@ export function staffEnquiryRoutes(enquiries) {
     const note = await enquiries.addNote(String(request.params.id), response.locals.staff, request.body?.text);
     response.status(201).json({ note });
   });
+  router.use(protectEnquiryText);
   return router;
 }

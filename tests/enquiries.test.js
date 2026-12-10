@@ -31,6 +31,7 @@ test('Enquiries staff see newest first, open unread Enquiries and manage handlin
   expect(await app.client.get(inbox), 401);
   expect(await staff.get(inbox), 403);
   expect(await grant('view'), 200);
+  expect(await staff.get(`${inbox}?page=0`), 400);
   const { enquiries } = expect(await staff.get(inbox), 200);
   assert.deepEqual(enquiries.map(({ name, readAt, handledAt }) => ({ name, readAt, handledAt })), [
     { name: 'Maya Singh', readAt: null, handledAt: null }, { name: 'Asha Sharma', readAt: null, handledAt: null },
@@ -54,6 +55,7 @@ test('Enquiries staff see newest first, open unread Enquiries and manage handlin
   const handled = expect(await staff.post(`${detail}/handle`), 200).enquiry;
   assert.ok(handled.handledAt);
   assert.equal(handled.readAt, opened.readAt);
+  assert.equal(handled.message, opened.message);
   assert.equal(expect(await staff.post(`${detail}/handle`), 200).enquiry.handledAt, handled.handledAt);
   expect(await grant('view'), 200);
   const reopened = expect(await staff.post(`${detail}/read`), 200);

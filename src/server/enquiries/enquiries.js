@@ -57,7 +57,7 @@ export function createEnquiries({ db }) {
       const [enquiry] = await db.update(enquiries).set({
         readAt: sql`coalesce(${enquiries.readAt}, now())`,
         handledAt: sql`coalesce(${enquiries.handledAt}, now())`,
-      }).where(eq(enquiries.id, id)).returning(summaryFields);
+      }).where(eq(enquiries.id, id)).returning();
       if (!enquiry) throw notFound();
       return enquiry;
     },
