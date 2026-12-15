@@ -28,6 +28,8 @@ export const images = pgTable('images', {
   /** Size name to `{ key, width, height }`; the key locates the WebP file in image storage. */
   sizes: jsonb('sizes').notNull(),
   uploadedBy: uuid('uploaded_by').references(() => staff.id, { onDelete: 'set null' }),
+  /** Set when a Customer uploaded the image for a review. Staff library uploads leave this empty. */
+  uploadedByCustomer: uuid('uploaded_by_customer').references(() => customers.id, { onDelete: 'cascade' }),
   importKey: text('import_key'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -72,9 +74,66 @@ export const teamMembers = pgTable('team_members', publishable(), (table) => [
   index('team_members_position_index').on(table.position),
 ]);
 
-export const products = pgTable('products', publishable(), (table) => [
+export const products = pgTable('products', {
+  ...publishable(),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+}, (table) => [
   uniqueIndex('products_import_key_unique').on(table.importKey),
   index('products_position_index').on(table.position),
+  index('products_published_slug_index').on(sql`(${table.published}->>'slug')`),
+  index('products_draft_sku_index').on(sql`(lower(${table.draft}->>'sku'))`),
+  index('products_published_category_index').on(sql`(${table.published}->>'category')`),
+  index('products_archived_at_index').on(table.archivedAt),
+]);
+
+export const productPackInventory = pgTable('product_pack_inventory', {
+  productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'cascade' }),
+  packSizeId: uuid('pack_size_id').notNull(),
+  quantity: integer('quantity').notNull(),
+  lowStockThreshold: integer('low_stock_threshold').notNull().default(0),
+  backorder: boolean('backorder').notNull().default(false),
+}, (table) => [
+  primaryKey({ columns: [table.productId, table.packSizeId] }),
+  check('product_pack_inventory_threshold_valid', sql`${table.lowStockThreshold} >= 0`),
+]);
+
+export const productIdentifiers = pgTable('product_identifiers', {
+  kind: text('kind').notNull(),
+  value: text('value').notNull(),
+  productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'cascade' }),
+}, (table) => [
+  primaryKey({ name: 'product_identifiers_unique', columns: [table.kind, table.value] }),
+  index('product_identifiers_owner_index').on(table.productId),
+]);
+
+export const reviewStatuses = /** @type {const} */ (['pending', 'approved', 'rejected']);
+export const productReviewStatus = pgEnum('product_review_status', reviewStatuses);
+
+export const productReviews = pgTable('product_reviews', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'cascade' }),
+  customerId: uuid('customer_id').notNull().references(() => customers.id, { onDelete: 'cascade' }),
+  rating: integer('rating').notNull(),
+  title: text('title').notNull(),
+  comment: text('comment').notNull(),
+  imageIds: jsonb('image_ids').notNull().default([]),
+  verifiedPurchase: boolean('verified_purchase').notNull().default(false),
+  status: productReviewStatus('status').notNull().default('pending'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('product_reviews_one_per_customer').on(table.customerId, table.productId),
+  index('product_reviews_public_index').on(table.productId, table.status, table.createdAt, table.id),
+  index('product_reviews_moderation_index').on(table.status, table.createdAt, table.id),
+  check('product_reviews_rating_range', sql`${table.rating} between 1 and 5`),
+]);
+
+export const productReviewVotes = pgTable('product_review_votes', {
+  reviewId: uuid('review_id').notNull().references(() => productReviews.id, { onDelete: 'cascade' }),
+  customerId: uuid('customer_id').notNull().references(() => customers.id, { onDelete: 'cascade' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.reviewId, table.customerId] }),
 ]);
 
 export const projects = pgTable('projects', publishable(), (table) => [
@@ -255,6 +314,7 @@ export const orders = pgTable('orders', {
   paymentMethod: text('payment_method').notNull(),
   /** Order line and delivery address snapshots, independent of live Products and saved addresses. */
   lines: jsonb('lines').notNull(),
+  stockDebits: jsonb('stock_debits').notNull().default([]),
   deliveryAddress: jsonb('delivery_address').notNull(),
   totalPaise: bigint('total_paise', { mode: 'number' }).notNull(),
   cancellationReason: text('cancellation_reason'),

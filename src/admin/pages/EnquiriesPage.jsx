@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { CollectionView } from '@/components/CollectionView.jsx';
 import { PageHeader } from '@/components/AdminLayout.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Field } from '@/components/ui/field.jsx';
 import { FormAlert } from '@/components/ui/form-alert.jsx';
 import { api } from '@/lib/api';
+import { matchingAdminData, updateDashboardCount } from '@/lib/admin-cache.js';
+import { useAdminQuery } from '@/lib/admin-query.js';
 import { canEdit } from '@/lib/areas';
-import { Link } from '@/lib/route.jsx';
+import { Link, listFilters, queryHref } from '@/lib/route.jsx';
 
 const root = '/admin/enquiries';
 const dateTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
@@ -14,85 +17,61 @@ function DateStamp({ value }) {
   return <time dateTime={value}>{dateTime.format(new Date(value))}</time>;
 }
 
-export function EnquiriesPage({ staff, detail }) {
-  if (detail) return <EnquiryDetail key={detail} id={detail} editable={canEdit(staff, 'enquiries')} />;
-  return <EnquiryInbox />;
+const getName = (row) => row.name;
+const state = ({ readAt, handledAt }) => handledAt ? 'Handled' : readAt ? 'Read' : 'Unread';
+const statuses = ['Unread', 'Read', 'Handled'];
+const columns = [
+  { key: 'name', label: 'Sender', value: getName, required: true, render: (row, href) => <Link className="font-semibold underline" href={href}>{row.name}</Link> },
+  { key: 'email', label: 'Email', value: (row) => row.email },
+  { key: 'received', label: 'Received', value: (row) => row.createdAt, render: (row) => <DateStamp value={row.createdAt} /> },
+  { key: 'status', label: 'Status', value: state },
+];
+const filters = [{ key: 'status', label: 'Status', all: 'All statuses', options: statuses.map((value) => ({ value, label: value })), match: (row, value) => state(row) === value }];
+
+export function EnquiriesPage({ staff, detail, searchParams }) {
+  if (detail) return <EnquiryDetail key={detail} id={detail} back={queryHref(root, Object.fromEntries(searchParams))} editable={canEdit(staff, 'enquiries')} />;
+  return <EnquiryInbox staff={staff} params={searchParams} />;
 }
 
-function EnquiryInbox() {
-  const [page, setPage] = useState(1);
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    api(`${root}?page=${page}`).then(
-      (data) => { if (active) setResult(data); },
-      (failure) => { if (active) setError(failure.message); },
-    );
-    return () => { active = false; };
-  }, [page]);
-
-  function turnPage(next) {
-    setResult(null);
-    setError('');
-    setPage(next);
-  }
-
-  return (
-    <>
-      <PageHeader title="Enquiries" />
-      <FormAlert>{error}</FormAlert>
-      {!result && !error && <p role="status">Loading Enquiries…</p>}
-      {result && !result.enquiries.length && <p className="text-sm text-muted">No Enquiries yet.</p>}
-      {result?.enquiries.length > 0 && <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead>
-            <tr className="border-b border-border">
-              <th scope="col" className="px-3 py-2">Sender</th>
-              <th scope="col" className="px-3 py-2">Received</th>
-              <th scope="col" className="px-3 py-2">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {result.enquiries.map((enquiry) => (
-              <tr key={enquiry.id} className={!enquiry.readAt ? 'bg-ink/5 font-semibold' : undefined}>
-                <td className="px-3 py-3">
-                  <Link className="underline" href={`/enquiries/${enquiry.id}`}>{enquiry.name}</Link>
-                  <p className="break-all text-muted">{enquiry.email}</p>
-                </td>
-                <td className="whitespace-nowrap px-3 py-3"><DateStamp value={enquiry.createdAt} /></td>
-                <td className="px-3 py-3">{enquiry.handledAt ? 'Handled' : enquiry.readAt ? 'Read' : 'Unread'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>}
-      {result && (page > 1 || result.hasMore) && <nav aria-label="Enquiry pages" className="mt-4 flex items-center gap-3">
-        <Button disabled={page === 1} onClick={() => turnPage(page - 1)}>Previous</Button>
-        <span className="text-sm">Page {page}</span>
-        <Button disabled={!result.hasMore} onClick={() => turnPage(page + 1)}>Next</Button>
-      </nav>}
-    </>
-  );
+function EnquiryInbox({ staff, params }) {
+  const { page } = listFilters(params);
+  const query = useAdminQuery(`${root}?page=${page}`, 'Enquiry inbox');
+  const { data } = query;
+  const error = query.error?.message;
+  return <>
+    <PageHeader title="Enquiries" />
+    <FormAlert>{error}</FormAlert>
+    <CollectionView label="Enquiries" staff={staff} path={root} params={params} columns={columns} rows={data?.enquiries} error={error}
+      getName={getName} getHref={({ id }) => root + '/' + id} filters={filters}
+      searchText={(row) => [row.name, row.email].join(' ')} paging={{ hasMore: data?.hasMore, localSearch: true }}
+      renderCard={(row) => <p className="break-all text-sm text-muted">{row.email} · {state(row)}</p>} />
+  </>;
 }
 
-function EnquiryDetail({ id, editable }) {
+function EnquiryDetail({ id, editable, back }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [noteError, setNoteError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const path = `${root}/${encodeURIComponent(id)}`;
+  const opening = useRef(null);
 
   useEffect(() => {
     let active = true;
-    api(`${path}/read`, { method: 'POST' }).then(
+    if (!opening.current) {
+      const before = matchingAdminData(root).flatMap(({ enquiries = [] }) => enquiries).find((enquiry) => enquiry.id === id);
+      opening.current = api(`${path}/read`, { method: 'POST' }).then((data) => {
+        updateDashboardCount('unreadEnquiries', before ? (before.readAt ? 0 : -1) : undefined);
+        return data;
+      });
+    }
+    opening.current.then(
       (data) => { if (active) setResult(data); },
       (failure) => { if (active) setError(failure.message); },
     );
     return () => { active = false; };
-  }, [path]);
+  }, [id, path]);
 
   async function change(action, body, onSaved) {
     setBusy(true);
@@ -121,7 +100,7 @@ function EnquiryDetail({ id, editable }) {
   return (
     <>
       <PageHeader title={enquiry ? `Enquiry from ${enquiry.name}` : 'Enquiry'}>
-        <Link className="text-sm font-semibold underline" href="/enquiries">Back to Enquiries</Link>
+        <Link className="text-sm font-semibold underline" href={back}>Back to Enquiries</Link>
       </PageHeader>
       <FormAlert>{error}</FormAlert>
       {notice && <p role="status" className="mb-3 text-sm">{notice}</p>}

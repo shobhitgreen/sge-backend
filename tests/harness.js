@@ -20,7 +20,7 @@ const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 
 /**
  * Starts the app against a fresh, migrated PostgreSQL database that is dropped when the test file ends.
- * @param {{ config?: object }} [options]
+ * @param {{ config?: object, mailer?: import('../src/server/email/mailer.js').Mailer }} [options]
  */
 export async function startApp(options = {}) {
   const name = `sge_test_${randomBytes(6).toString('hex')}`;
@@ -50,6 +50,7 @@ export async function startApp(options = {}) {
       images: { storage: 'local', directory: uploadsDirectory, publicUrl: `${origin}/uploads` },
       ...options.config,
     },
+    ...(options.mailer && { mailer: options.mailer }),
   });
   const server = await new Promise((resolve) => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -216,4 +217,22 @@ export class Client {
     if (response.status !== 200) throw new Error(`Login failed with ${response.status}: ${JSON.stringify(response.body)}`);
     return response.body.staff;
   }
+}
+
+/**
+ * A mailer that records what would be sent instead of sending it. With `failing`, every send rejects.
+ * @param {{ failing?: boolean }} [options]
+ */
+export function fakeMailer({ failing = false } = {}) {
+  /** @type {import('../src/server/email/mailer.js').Email[]} */
+  const sent = [];
+  return {
+    sent,
+    enabled: true,
+    staffTo: ['sales@example.com', 'owner@example.com'],
+    async send(email) {
+      if (failing) throw new Error('SMTP is unavailable');
+      sent.push(email);
+    },
+  };
 }

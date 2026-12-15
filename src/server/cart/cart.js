@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { currentPackPrice } from '../products/prices.js';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { cartItems, cartMerges, customers, products } from '../db/schema.js';
 import { HttpError } from '../http/errors.js';
@@ -10,7 +11,7 @@ import { maxCartLines, maxCartQuantity } from './cart-input.js';
  * @typedef {import('./cart-input.js').CartItemKey} CartItemKey
  * @typedef {import('./cart-input.js').CartItemInput} CartItemInput
  * @typedef {typeof cartItems.$inferSelect} CartItem
- * @typedef {Pick<import('../products/products.js').PublicProduct, 'name' | 'kind' | 'packSizes'>} PublishedProduct
+ * @typedef {Pick<import('../products/products.js').PublicProduct, 'name' | 'kind' | 'packSizes' | 'codAvailable'>} PublishedProduct
  */
 
 const cartProblems = {
@@ -41,7 +42,8 @@ function offerFor(published, packSizeId) {
   if (product.kind !== 'orderable') return { status: /** @type {const} */ ('display-only') };
   const matches = product.packSizes.filter(({ id }) => typeof id === 'string' && id.toLowerCase() === packSizeId);
   if (matches.length !== 1) return { status: /** @type {const} */ ('pack-size-unavailable') };
-  const [pack] = matches;
+  const [saved] = matches;
+  const pack = { ...saved, ...currentPackPrice(saved) };
   return { status: pack.outOfStock ? /** @type {const} */ ('out-of-stock') : /** @type {const} */ ('available'), product, pack };
 }
 
@@ -160,10 +162,14 @@ export async function cartForCheckout(tx, customerId, reviewedVersion) {
         ...line, productName, packSizeLabel, code: 'product-details-changed', message: 'The Product name or Pack size label changed.',
         currentProductName: offer.product.name, currentPackSizeLabel: offer.pack.label,
       });
+    } else if (offer.product.codAvailable === false) {
+      changes.push({ ...line, productName, packSizeLabel, code: 'cod-unavailable', message: 'Cash on delivery is unavailable for this Product.' });
     } else {
       lines.push({
         ...line, productName: offer.product.name, packSizeLabel: offer.pack.label,
         unitPricePaise, lineTotalPaise: unitPricePaise * quantity,
+        ...(offer.pack.gstRateBps != null && { gstRateBps: offer.pack.gstRateBps }),
+        ...(offer.pack.hsnCode != null && { hsnCode: offer.pack.hsnCode }),
       });
     }
   }

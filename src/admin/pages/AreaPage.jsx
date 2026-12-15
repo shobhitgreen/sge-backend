@@ -10,8 +10,8 @@ export function AreaPage({ staff, area }) {
     <>
       <PageHeader title={area.label} description={`The ${area.label} screens are coming in a later update.`}>
         {editable
-          ? <Button variant="forest" disabled><Plus className="size-4" aria-hidden="true" />Add</Button>
-          : <span className="inline-flex items-center gap-1.5 rounded-full bg-sage px-3 py-1.5 text-sm font-semibold text-forest"><Eye className="size-4" aria-hidden="true" />View only</span>}
+          ? <Button variant="primary" disabled><Plus className="size-4" aria-hidden="true" />Add</Button>
+          : <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted"><Eye className="size-4" aria-hidden="true" />View only</span>}
       </PageHeader>
     </>
   );

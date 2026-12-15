@@ -6,6 +6,7 @@ import { orders } from '../db/schema.js';
 import { HttpError } from '../http/errors.js';
 import { deliveryAddressVersion } from './checkout-input.js';
 import { recordOrderStatus } from './order-history.js';
+import { debitStock, returnStock } from '../products/inventory.js';
 
 export const paymentMethod = 'cash-on-delivery';
 export const orderNumberPattern = /^SGE-[1-9][0-9]{0,18}$/;
@@ -60,9 +61,10 @@ export function createCustomerOrders({ db }) {
         if ('addressVersion' in delivery && deliveryAddressVersion(deliveryAddress) !== delivery.addressVersion) {
           throw new HttpError(409, 'address-changed', 'The saved delivery address changed. Review it and try again.');
         }
+        const stockDebits = await debitStock(tx, snapshot.lines);
         const [created] = await tx.insert(orders).values({
           customerId, checkoutRequestId: requestId, checkoutRequestHash: requestHash, deliveryAddress,
-          paymentMethod, lines: snapshot.lines, totalPaise: snapshot.totalPaise,
+          paymentMethod, lines: snapshot.lines, totalPaise: snapshot.totalPaise, stockDebits,
         }).returning({ id: orders.id, ...customerOrderFields });
         const { id, ...order } = created;
         await recordOrderStatus(tx, id, 'placed', { type: 'customer', id: customerId, name }, order.placedAt);
@@ -75,7 +77,7 @@ export function createCustomerOrders({ db }) {
     async cancel({ id: customerId, name }, orderNumber, reason) {
       if (!orderNumberPattern.test(orderNumber)) return null;
       return db.transaction(async (tx) => {
-        const [current] = await tx.select({ id: orders.id, status: orders.status }).from(orders)
+        const [current] = await tx.select({ id: orders.id, status: orders.status, stockDebits: orders.stockDebits }).from(orders)
           .where(owned(customerId, orderNumber)).for('update');
         if (!current) return null;
         if (current.status !== 'placed' && current.status !== 'confirmed') {
@@ -84,6 +86,7 @@ export function createCustomerOrders({ db }) {
         const now = new Date();
         const [cancelled] = await tx.update(orders).set({ status: 'cancelled', cancellationReason: reason, cancelledAt: now, updatedAt: now })
           .where(eq(orders.id, current.id)).returning(customerOrderFields);
+        await returnStock(tx, current.stockDebits);
         await recordOrderStatus(tx, current.id, 'cancelled', { type: 'customer', id: customerId, name }, now, reason);
         return toOrder(cancelled);
       });

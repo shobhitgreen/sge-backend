@@ -16,3 +16,12 @@ export function paiseFromRupees(text) {
   const cleaned = text.replace(/[₹,\s]/g, '');
   return /^\d+(\.\d{1,2})?$/.test(cleaned) ? Math.round(Number(cleaned) * 100) : Number.NaN;
 }
+
+/** @param {{ pricePaise: number, mrpPaise?: number, salePricePaise?: number, saleStartsAt?: string, saleEndsAt?: string }} pack */
+export function currentPackPrice(pack, now = Date.now()) {
+  const active = pack.salePricePaise != null
+    && (!pack.saleStartsAt || Date.parse(pack.saleStartsAt) <= now)
+    && (!pack.saleEndsAt || now < Date.parse(pack.saleEndsAt));
+  const pricePaise = active ? pack.salePricePaise : pack.pricePaise;
+  return { pricePaise, discountPercent: pack.mrpPaise ? Math.round((pack.mrpPaise - pricePaise) * 100 / pack.mrpPaise) : 0 };
+}

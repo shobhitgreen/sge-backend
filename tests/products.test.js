@@ -33,6 +33,79 @@ const biogas = {
 /** @param {import('./harness.js').Client} client */
 const publicProducts = async (client) => (await client.get('/api/public/products')).body.products;
 
+/** @param {import('./harness.js').Client} client @param {string} slug */
+const publicProduct = async (client, slug) => (await client.get(`/api/public/productDetails/${slug}`)).body.product;
+
+test('formatted descriptions strip pasted styling and unsafe content while retaining the plain summary', async () => {
+  const app = await startApp();
+  const staff = await app.signedInSuperAdmin();
+  const created = await staff.post('/api/admin/products', {
+    ...dryFertilizer, shortDescription: 'A plain summary.',
+    descriptionHtml: '<h2 style="color: red">Application</h2><script>alert(1)</script><p><strong>Apply</strong> <a href="javascript:alert(1)">here</a></p>',
+  });
+  assert.equal(created.status, 201);
+  const { product } = created.body;
+  assert.equal(product.draft.descriptionHtml, '<h2>Application</h2><p><strong>Apply</strong> <a>here</a></p>');
+  assert.equal((await staff.post(`/api/admin/products/${product.id}/publish`)).status, 200);
+  assert.equal((await publicProducts(app.client))[0].description, 'A plain summary.');
+  const detail = await publicProduct(app.client, 'dry-fertilizer');
+  assert.equal(detail.longDescription, dryFertilizer.description);
+  assert.equal(detail.descriptionHtml, product.draft.descriptionHtml);
+  const invalid = await staff.put(`/api/admin/products/${product.id}`, {
+    ...dryFertilizer, descriptionHtml: '<p>Example</p><img src="https://example.com/image.png" alt="External">',
+  });
+  assert.equal(invalid.status, 400);
+  assert.ok(invalid.body.error.fields.description);
+});
+
+test('CSV import creates valid drafts, reports bad rows and archive preserves the Product', async () => {
+  const app = await startApp();
+  const staff = await app.signedInSuperAdmin();
+  const result = await staff.post('/api/admin/products/import', { csv: [
+    'Name,Description,Slug,Category,Pack size,Price',
+    'Imported Product,"First line, with comma\nSecond line",imported-product,Fertilizer,25 kg,450.50',
+    'Broken,,broken,Fertilizer,25 kg,450.50',
+  ].join('\n') });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.products.length, 1);
+  assert.equal(result.body.errors[0].row, 3);
+  const [item] = result.body.products;
+  assert.equal(item.draft.packSizes[0].pricePaise, 45050);
+  const path = `/api/admin/products/${item.id}`;
+  const price = await staff.put(`${path}/pack-sizes/${item.draft.packSizes[0].id}/price`, { pricePaise: 12000 });
+  assert.equal(price.status, 200);
+  assert.equal(price.body.product.draft.packSizes[0].pricePaise, 12000);
+  assert.equal((await staff.post(`${path}/publish`)).status, 200);
+  assert.equal((await staff.post(`${path}/archive`)).body.product.status, 'archived');
+  assert.equal((await app.client.get('/api/public/productDetails/imported-product')).status, 404);
+  assert.equal((await staff.post(`${path}/publish`)).body.product.status, 'published');
+});
+
+test('deleting a product frees its slug and SKU so the same row can be imported again', async () => {
+  const app = await startApp();
+  const staff = await app.signedInSuperAdmin();
+  const csv = [
+    'Name,Description,Slug,SKU,Pack size,Price',
+    'Imported fertilizer,A dry soil input.,imported-fertilizer,SGE-IMPORT,25 kg,450.50',
+  ].join('\n');
+  const first = await staff.post('/api/admin/products/import', { csv });
+  assert.equal(first.status, 200);
+  assert.equal(first.body.products.length, 1);
+  const blocked = await staff.post('/api/admin/products/import', { csv });
+  assert.equal(blocked.body.products.length, 0);
+  assert.match(blocked.body.errors[0].message, /slug/);
+  const id = first.body.products[0].id;
+  assert.equal((await staff.post(`/api/admin/products/${id}/publish`)).status, 200);
+  assert.equal((await staff.delete(`/api/admin/products/${id}`)).status, 200);
+  assert.equal((await app.client.get('/api/public/productDetails/imported-fertilizer')).status, 404);
+  assert.equal((await staff.get('/api/admin/products')).body.products.some((product) => product.id === id), false);
+  const again = await staff.post('/api/admin/products/import', { csv });
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  assert.equal(again.body.errors.length, 0);
+  assert.equal(again.body.products[0].draft.slug, 'imported-fertilizer');
+  assert.equal(again.body.products[0].draft.sku, 'SGE-IMPORT');
+});
+
 /** @param {import('./harness.js').Client} staff @param {object} details */
 async function publishedProduct(staff, details) {
   const created = await staff.post('/api/admin/products', details);
@@ -51,10 +124,17 @@ test('a new Product is a Draft that the public cannot see until it is published'
   assert.equal(created.body.product.status, 'draft');
   assert.equal(created.body.product.draft.name, dryFertilizer.name);
   assert.deepEqual(await publicProducts(app.client), []);
+  assert.equal((await app.client.get('/api/public/productDetails/dry-fertilizer')).status, 404);
 
   await superAdmin.post(`/api/admin/products/${created.body.product.id}/publish`);
 
-  const [product] = await publicProducts(app.client);
+  const [summary] = await publicProducts(app.client);
+  assert.deepEqual(Object.keys(summary).sort(), ['description', 'id', 'name', 'packSizes', 'pricePaise', 'slug']);
+  assert.equal(summary.description, dryFertilizer.description.split('\n\n')[0]);
+  assert.equal(summary.pricePaise, 45000);
+  const product = await publicProduct(app.client, summary.slug);
+  assert.equal(product.longDescription, dryFertilizer.description);
+  assert.deepEqual(product.reviews, []);
   assert.equal(product.name, dryFertilizer.name);
   assert.equal(product.slug, 'dry-fertilizer');
   assert.equal(product.kind, 'orderable');
@@ -72,10 +152,12 @@ test('editing a published Product changes only the Draft; unpublishing hides it 
 
   assert.equal(edited.body.product.status, 'changed');
   assert.equal((await publicProducts(app.client))[0].name, dryFertilizer.name);
+  assert.equal((await publicProduct(app.client, 'dry-fertilizer')).name, dryFertilizer.name);
 
   await superAdmin.post(`/api/admin/products/${id}/unpublish`);
 
   assert.deepEqual(await publicProducts(app.client), []);
+  assert.equal((await app.client.get('/api/public/productDetails/dry-fertilizer')).status, 404);
   const [kept] = (await superAdmin.get('/api/admin/products')).body.products;
   assert.equal(kept.draft.name, 'Dry fertilizer');
   assert.equal(kept.draft.packSizes.length, 2);
@@ -93,7 +175,8 @@ test('Display-only Products have no Pack sizes, and may offer a quotation link',
   await publishedProduct(superAdmin, { ...biogas, quotationLink: true });
   await publishedProduct(superAdmin, { ...dryFertilizer, quotationLink: true, packSizes: [] });
 
-  const [displayOnly, orderable] = await publicProducts(app.client);
+  const [displayOnly, orderable] = await Promise.all(['cbg', 'dry-fertilizer'].map((slug) => publicProduct(app.client, slug)));
+  assert.equal(displayOnly.pricePaise, null);
   assert.equal(displayOnly.kind, 'display-only');
   assert.equal(displayOnly.quotationLink, true);
   assert.deepEqual(displayOnly.packSizes, []);
@@ -231,7 +314,7 @@ test('a published Product shows its images in order, with their sizes and descri
 
   await publishedProduct(superAdmin, { ...dryFertilizer, imageIds: [bag.id, pile.id] });
 
-  const [product] = await publicProducts(app.client);
+  const product = await publicProduct(app.client, 'dry-fertilizer');
   assert.deepEqual(product.images.map(({ alt }) => alt), ['A bag of dry fertilizer', 'A pile of dry fertilizer']);
   assert.deepEqual(product.images[0].sizes.small, bag.sizes.small);
 });
@@ -268,4 +351,177 @@ test('publishing a Product refreshes the Products page and Product detail SEO', 
   await publishedProduct(superAdmin, dryFertilizer);
 
   assert.deepEqual(website.requests.map(({ body }) => body), [{ paths: ['/products', '/products/dry-fertilizer'] }]);
+});
+
+test('the public catalogue shows published products only, with shared prices and ordered related cards', async () => {
+  const app = await startApp();
+  const staff = await app.signedInSuperAdmin();
+  const upload = async (alt) => {
+    const data = await sharp({ create: { width: 900, height: 600, channels: 3, background: '#795548' } }).png().toBuffer();
+    return (await staff.uploadImage({ data, alt })).body.image;
+  };
+  const bag = await upload('A bag of dry fertilizer');
+  const pile = await upload('A pile of dry fertilizer');
+  const draft = await staff.post('/api/admin/products', { ...dryFertilizer, name: 'Draft fertilizer', slug: 'draft-fertilizer' });
+  const archived = await publishedProduct(staff, { ...dryFertilizer, name: 'Old fertilizer', slug: 'old-fertilizer' });
+  await staff.post(`/api/admin/products/${archived.id}/archive`);
+  const later = await publishedProduct(staff, { ...dryFertilizer, name: 'Liquid organic fertilizer', slug: 'liquid-fertilizer', category: 'Fertilizer' });
+  const gas = await publishedProduct(staff, biogas);
+  const hour = 60 * 60 * 1000;
+  const salePack = (start, end) => ({
+    label: '25 kg bag', pricePaise: 50000, mrpPaise: 60000, salePricePaise: 40000, outOfStock: false,
+    saleStartsAt: new Date(start).toISOString(), saleEndsAt: new Date(end).toISOString(),
+  });
+  const now = Date.now();
+  await publishedProduct(staff, { ...dryFertilizer, name: 'Sale now', slug: 'sale-now', packSizes: [salePack(now - hour, now + hour)] });
+  await publishedProduct(staff, { ...dryFertilizer, name: 'Sale later', slug: 'sale-later', packSizes: [salePack(now + hour, now + 2 * hour)] });
+  await publishedProduct(staff, { ...dryFertilizer, name: 'Sale ended', slug: 'sale-ended', packSizes: [salePack(now - 2 * hour, now - hour)] });
+  const manual = await publishedProduct(staff, {
+    ...dryFertilizer, name: 'Manual out of stock', slug: 'manual-oos', packSizes: [{ label: '25 kg bag', pricePaise: 30000, outOfStock: true }],
+  });
+  const tracked = await publishedProduct(staff, {
+    ...dryFertilizer, name: 'Tracked empty', slug: 'stock-zero', packSizes: [{ label: '25 kg bag', pricePaise: 30000, outOfStock: false }],
+  });
+  assert.equal((await staff.put(`/api/admin/products/${tracked.id}/pack-sizes/${tracked.draft.packSizes[0].id}/inventory`, { quantity: 0, lowStockThreshold: 0, backorder: false })).status, 200);
+  const backorder = await publishedProduct(staff, {
+    ...dryFertilizer, name: 'Backordered', slug: 'backorder', packSizes: [{ label: '25 kg bag', pricePaise: 30000, outOfStock: false }],
+  });
+  assert.equal((await staff.put(`/api/admin/products/${backorder.id}/pack-sizes/${backorder.draft.packSizes[0].id}/inventory`, { quantity: 0, lowStockThreshold: 0, backorder: true })).status, 200);
+  await publishedProduct(staff, { ...dryFertilizer, name: 'No cash on delivery', slug: 'no-cod', codAvailable: false });
+
+  const main = await publishedProduct(staff, {
+    ...dryFertilizer, imageIds: [bag.id, pile.id], brand: 'Shobhit', category: 'Fertilizer', shortDescription: 'A plain summary.',
+    descriptionHtml: '<p><strong>Apply</strong> to the soil.</p>',
+    relatedProductIds: [later.id, gas.id, draft.body.product.id, archived.id],
+  });
+  await staff.put(`/api/admin/products/${main.id}`, {
+    ...dryFertilizer, name: 'Unpublished rename', imageIds: [bag.id, pile.id], brand: 'Shobhit', category: 'Fertilizer',
+    shortDescription: 'A plain summary.', descriptionHtml: '<p>Not published.</p>',
+    relatedProductIds: [later.id, gas.id, draft.body.product.id, archived.id],
+  });
+
+  assert.equal((await app.client.get('/api/public/productDetails/draft-fertilizer')).status, 404);
+  assert.equal((await app.client.get('/api/public/productDetails/old-fertilizer')).status, 404);
+  assert.equal((await app.client.get('/api/public/productDetails/missing-product')).status, 404);
+
+  const slim = await publicProducts(app.client);
+  assert.equal(slim.some(({ slug }) => slug === 'draft-fertilizer' || slug === 'old-fertilizer'), false);
+  const slimDry = slim.find(({ slug }) => slug === 'dry-fertilizer');
+  assert.equal(slimDry.name, dryFertilizer.name);
+  assert.equal(slimDry.pricePaise, 45000);
+  assert.equal('image' in slimDry, false);
+  assert.equal(slim.find(({ slug }) => slug === 'cbg').pricePaise, null);
+  assert.equal(slim.find(({ slug }) => slug === 'sale-now').pricePaise, 40000);
+  assert.equal(slim.find(({ slug }) => slug === 'sale-later').pricePaise, 50000);
+  assert.equal(slim.find(({ slug }) => slug === 'sale-ended').pricePaise, 50000);
+
+  const catalogue = async (query = '') => (await app.client.get(`/api/public/catalogue${query}`)).body;
+  const cards = await catalogue();
+  const dry = cards.products.find(({ slug }) => slug === 'dry-fertilizer');
+  assert.equal(dry.name, dryFertilizer.name);
+  assert.equal(dry.description, 'A plain summary.');
+  assert.equal(dry.pricePaise, slimDry.pricePaise);
+  assert.equal(dry.image.alt, bag.alt);
+  assert.equal('descriptionHtml' in dry, false);
+  assert.equal('faqs' in dry, false);
+  assert.deepEqual(dry.rating, { average: null, count: 0 });
+  assert.deepEqual(dry.packSizes.map(({ pricePaise }) => pricePaise), [45000, 85000]);
+  const sale = cards.products.find(({ slug }) => slug === 'sale-now');
+  assert.equal(sale.pricePaise, 40000);
+  assert.equal(sale.mrpPaise, 60000);
+  assert.equal(sale.discountPercent, 33);
+  assert.equal(cards.products.find(({ slug }) => slug === 'sale-later').pricePaise, 50000);
+  assert.equal(cards.products.find(({ slug }) => slug === 'sale-ended').pricePaise, 50000);
+  assert.equal(cards.products.find(({ slug }) => slug === 'cbg').available, false);
+  assert.equal(cards.products.find(({ slug }) => slug === 'manual-oos').available, false);
+  assert.equal(cards.products.find(({ slug }) => slug === 'manual-oos').packSizes[0].outOfStock, true);
+  assert.equal(cards.products.find(({ slug }) => slug === 'stock-zero').packSizes[0].outOfStock, true);
+  assert.equal(cards.products.find(({ slug }) => slug === 'backorder').available, true);
+  assert.equal(cards.products.find(({ slug }) => slug === 'backorder').packSizes[0].outOfStock, false);
+  assert.equal(cards.products.find(({ slug }) => slug === 'no-cod').available, false);
+  assert.deepEqual((await catalogue('?available=0')).products.map(({ slug }) => slug).sort(), ['cbg', 'manual-oos', 'no-cod', 'stock-zero']);
+  assert.deepEqual((await catalogue('?category=Fertilizer&brand=Shobhit&available=1&min=45000&max=85000&q=Dry')).products.map(({ slug }) => slug), ['dry-fertilizer']);
+  assert.deepEqual((await catalogue('?min=40000&max=40000')).products.map(({ slug }) => slug), ['sale-now']);
+  assert.equal((await catalogue('?min=40001')).products.some(({ slug }) => slug === 'sale-now'), false);
+  assert.equal((await catalogue('?max=39999')).products.some(({ slug }) => slug === 'sale-now'), false);
+  const empty = await catalogue('?q=zzzz-no-such-product');
+  assert.deepEqual(empty.products, []);
+  assert.equal(empty.total, 0);
+  assert.equal(empty.page, 1);
+  assert.equal(empty.pages, 1);
+
+  const detail = await publicProduct(app.client, 'dry-fertilizer');
+  assert.equal(detail.name, dryFertilizer.name);
+  assert.equal(detail.longDescription, dryFertilizer.description);
+  assert.equal(detail.descriptionHtml, '<p><strong>Apply</strong> to the soil.</p>');
+  assert.deepEqual(detail.images.map(({ alt }) => alt), [bag.alt, pile.alt]);
+  assert.equal(detail.pricePaise, 45000);
+  assert.deepEqual(detail.packSizes.map(({ pricePaise }) => pricePaise), dry.packSizes.map(({ pricePaise }) => pricePaise));
+  assert.deepEqual(detail.relatedProducts.map(({ slug }) => slug), ['liquid-fertilizer', 'cbg']);
+  assert.deepEqual(detail.reviews, []);
+  const trackedDetail = await publicProduct(app.client, 'stock-zero');
+  assert.equal(trackedDetail.packSizes[0].outOfStock, true);
+  assert.equal(manual.draft.packSizes[0].outOfStock, true);
+});
+
+test('catalogue pages with equal prices stay in product ID order', async () => {
+  const app = await startApp();
+  const staff = await app.signedInSuperAdmin();
+  for (let index = 0; index < 13; index += 1) {
+    await publishedProduct(staff, {
+      ...dryFertilizer, name: `Sample ${index}`, slug: `sample-${index}`,
+      packSizes: [{ label: '25 kg bag', pricePaise: 10000, outOfStock: false }],
+    });
+  }
+  const page = async (number) => app.client.get(`/api/public/catalogue?sort=price-asc&page=${number}`);
+  const first = await page(1);
+  const again = await page(1);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.total, 13);
+  assert.equal(first.body.pages, 2);
+  assert.deepEqual(first.body.products.map(({ id }) => id), again.body.products.map(({ id }) => id));
+  const second = await page(2);
+  const ids = [...first.body.products, ...second.body.products].map(({ id }) => id);
+  assert.equal(ids.length, 13);
+  assert.deepEqual(ids, [...ids].sort((left, right) => left.localeCompare(right)));
+  const missing = await page(3);
+  assert.equal(missing.status, 400);
+  assert.equal(missing.body.error.code, 'invalid-input');
+  assert.ok(missing.body.error.fields.page);
+});
+
+test('catalogue queries reject malformed filters without trimming a product ID list', async () => {
+  const app = await startApp();
+  const staff = await app.signedInSuperAdmin();
+  await publishedProduct(staff, dryFertilizer);
+  const read = (query) => app.client.get(`/api/public/catalogue?${query}`);
+  const fieldsOf = async (query) => (await read(query)).body.error.fields;
+  for (const query of ['page=0', 'page=-1', 'page=1.5', 'page=abc', 'page=2']) {
+    const response = await read(query);
+    assert.equal(response.status, 400, query);
+    assert.ok(response.body.error.fields.page, query);
+  }
+  assert.ok((await fieldsOf('page=1&page=2')).page);
+  assert.ok((await fieldsOf('min=500&max=100')).min);
+  assert.ok((await fieldsOf('min=-1')).min);
+  assert.ok((await fieldsOf('min=12.5')).min);
+  assert.ok((await fieldsOf('max=nope')).max);
+  assert.equal((await read('sort=rating')).status, 200);
+  assert.equal((await read('rating=4')).status, 200);
+  assert.equal((await read('rating=4')).body.total, 0);
+  assert.ok((await fieldsOf('sort=newest')).sort);
+  assert.ok((await fieldsOf('rating=9')).rating);
+  assert.ok((await fieldsOf('rating=0')).rating);
+  assert.ok((await fieldsOf('q=bag&q=bag')).q);
+  assert.ok((await fieldsOf('available=yes')).available);
+  assert.ok((await fieldsOf('ids=not-a-uuid')).ids);
+  const repeated = crypto.randomUUID();
+  assert.ok((await fieldsOf(`ids=${repeated},${repeated}`)).ids);
+  const tooMany = Array.from({ length: 51 }, () => crypto.randomUUID()).join(',');
+  assert.ok((await fieldsOf(`ids=${tooMany}`)).ids);
+  const seven = Array.from({ length: 7 }, () => crypto.randomUUID()).join(',');
+  assert.ok(seven.length > 240);
+  const accepted = await read(`ids=${seven}`);
+  assert.equal(accepted.status, 200);
+  assert.equal(accepted.body.total, 0);
 });

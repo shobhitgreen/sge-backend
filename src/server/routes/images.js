@@ -17,7 +17,7 @@ const receiveUpload = multer({
  * here is a problem with the form the browser sent.
  * @type {import('express').RequestHandler}
  */
-const readForm = (request, response, next) => receiveUpload(request, response, (error) => {
+export const readImageUpload = (request, response, next) => receiveUpload(request, response, (error) => {
   if (!error) return next();
   if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') return next(tooLarge());
   next(new HttpError(400, 'invalid-input', 'The upload could not be read. Send one image in the "file" field.'));
@@ -27,7 +27,7 @@ const readForm = (request, response, next) => receiveUpload(request, response, (
  * @param {import('../images/images.js').Outcome} outcome
  * @returns {import('../images/images.js').Image}
  */
-function imageOrThrow(outcome) {
+export function imageOrThrow(outcome) {
   switch (outcome.result) {
     case 'done': return outcome.image;
     case 'invalid': throw new HttpError(400, 'invalid-input', 'Check the highlighted fields.', outcome.problems);
@@ -50,7 +50,7 @@ export function imageRoutes({ images }) {
     response.json({ image: imageOrThrow(await images.changeAlt(request.params.id, request.body?.alt)) });
   });
 
-  router.post('/', readForm, async (request, response) => {
+  router.post('/', readImageUpload, async (request, response) => {
     const outcome = await images.upload({ data: request.file?.buffer, alt: request.body?.alt, uploadedBy: response.locals.staff.id });
     response.status(201).json({ image: imageOrThrow(outcome) });
   });

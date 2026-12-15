@@ -18,8 +18,12 @@ const notFound = () => new HttpError(404, 'not-found', 'There is no such Enquiry
 /** @param {string} value @param {string} missing @param {number} maxLength */
 const enquiryTextProblem = (value, missing, maxLength) => textProblem(value, missing, maxLength) ?? unsupportedCharacters(value);
 
-/** @param {import('../db/client.js').Database} database */
-export function createEnquiries({ db }) {
+/**
+ * @param {import('../db/client.js').Database} database
+ * @param {(enquiry: { id: string, name: string, email: string, message: string, createdAt: Date }) => Promise<void>} [notifyStaff]
+ *   Called after an Enquiry is saved. A failure is logged and never reaches the visitor.
+ */
+export function createEnquiries({ db }, notifyStaff = async () => {}) {
   return {
     /** @param {Record<string, unknown>} input */
     async submit(input) {
@@ -33,7 +37,10 @@ export function createEnquiries({ db }) {
       };
       const fields = Object.fromEntries(Object.entries(problems).filter(([, problem]) => problem));
       if (Object.keys(fields).length) throw new HttpError(400, 'invalid-input', 'Check the highlighted fields.', fields);
-      await db.insert(enquiries).values({ name, email, message });
+      const [saved] = await db.insert(enquiries).values({ name, email, message }).returning({ id: enquiries.id, createdAt: enquiries.createdAt });
+      Promise.resolve()
+        .then(() => notifyStaff({ id: saved.id, name, email, message, createdAt: saved.createdAt }))
+        .catch((error) => console.error(`The staff alert for a new Enquiry was not sent: ${error?.message ?? error}`));
     },
     /** @param {number} page */
     async list(page) {

@@ -13,7 +13,7 @@ Prerequisites: Node.js 24 and npm.
 3. Start PostgreSQL: `npm run db:local`, and leave that terminal open. It runs PostgreSQL on `127.0.0.1:54330`, with its data in the ignored `.local` folder. To use your own PostgreSQL instead, put its connection string in `DATABASE_URL`.
 4. In a second terminal, create the tables: `npm run db:migrate`
 5. Create the Super Admin: `npm run super-admin:create`. It asks for an email and a password (12–128 characters). There is no default password, and there can only be one Super Admin.
-6. Load the existing Team Members, Products, Meerut Project, FAQs, and construction-photo Album as Published: `npm run content:import`. Running it again adds nothing and leaves your edits alone.
+6. Load the existing Team Members, Products, Meerut Project, FAQs, construction-photo Album, and Blog Posts as Published: `npm run content:import`. Running it again adds nothing and leaves your edits alone.
 7. Start the app: `npm run dev`, then open the address in `APP_ORIGIN` (by default http://127.0.0.1:3200) and log in.
 
 Use exactly the host in `APP_ORIGIN` when you open the admin panel: requests that change data from any other origin are refused, and `localhost` and `127.0.0.1` count as different origins.
@@ -99,6 +99,13 @@ Retry an uncertain placement with the same request body. A successful retry retu
 Reads require Orders view Permission and changes require Orders edit Permission. Staff can advance Placed to Confirmed, then Shipped, then Delivered. Cancellation requires a Customer-visible reason and is available from Placed, Confirmed, or Shipped.
 
 When upgrading from a release before Staff Orders, stop the previous backend and let in-flight requests finish before running `npm run db:migrate`. Start the new backend after it completes. The migration adds status history for existing Orders and their recorded cancellations.
+
+### Draft invoice downloads
+
+- Staff with Orders view Permission can download a PDF from `GET /api/admin/orders/:orderNumber/invoice`.
+- Customers can download their own PDF from `GET /api/customer/orders/:orderNumber/invoice` using a Customer session.
+- Configure GST and optional HSN on each Pack size in Products, then publish. The API accepts `gstRateBps` (for example, 1800 is 18%) and `hsnCode`. New Orders snapshot those values. Draft PDFs use 18% for lines without a saved rate, including older Orders.
+- These drafts show the GST portion of the existing inclusive prices. They leave the supplier's registered details and the CGST/SGST/IGST split pending.
 
 ## Tests
 

@@ -120,6 +120,27 @@
       "when": 1796883119811,
       "tag": "0016_seo",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796967011484,
+      "tag": "0017_product_inventory",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796967044660,
+      "tag": "0018_product_identifiers",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796969272603,
+      "tag": "0019_product_reviews",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,7 @@ import { HttpError } from '../http/errors.js';
 import { customerOrderFields, orderNumberPattern, toOrder } from './customer-orders.js';
 import { recordOrderStatus } from './order-history.js';
 import { canStaffCancel, nextOrderStatus } from './status.js';
+import { returnStock } from '../products/inventory.js';
 
 export const orderPageSize = 50;
 const customer = { id: customers.id, name: customers.name, email: customers.email, phone: customers.phone };
@@ -50,7 +51,7 @@ export function createStaffOrders({ db }) {
     async changeStatus(number, status, reason, staff) {
       if (!orderNumberPattern.test(number)) return null;
       return db.transaction(async (tx) => {
-        const [current] = await tx.select({ id: orders.id, status: orders.status }).from(orders)
+        const [current] = await tx.select({ id: orders.id, status: orders.status, stockDebits: orders.stockDebits }).from(orders)
           .where(eq(orders.orderNumber, number)).for('update');
         if (!current) return null;
         const cancelling = status === 'cancelled';
@@ -61,6 +62,7 @@ export function createStaffOrders({ db }) {
         const [changed] = await tx.update(orders).set({
           status, updatedAt: now, ...(cancelling && { cancellationReason: reason, cancelledAt: now }),
         }).where(eq(orders.id, current.id)).returning(customerOrderFields);
+        if (cancelling) await returnStock(tx, current.stockDebits);
         await recordOrderStatus(tx, current.id, status, { type: 'staff', id: staff.id, name: staff.name }, now, reason);
         return toOrder(changed);
       });

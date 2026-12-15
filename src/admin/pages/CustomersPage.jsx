@@ -1,97 +1,57 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft, Search } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import { PageHeader } from '@/components/AdminLayout.jsx';
+import { CollectionView } from '@/components/CollectionView.jsx';
 import { Button } from '@/components/ui/button.jsx';
-import { Field } from '@/components/ui/field.jsx';
 import { FormAlert, FormSuccess } from '@/components/ui/form-alert.jsx';
 import { api } from '@/lib/api';
+import { matchingAdminData } from '@/lib/admin-cache.js';
+import { useAdminQuery } from '@/lib/admin-query.js';
 import { canEdit } from '@/lib/areas';
-import { Link } from '@/lib/route.jsx';
+import { Link, listFilters, queryHref } from '@/lib/route.jsx';
 import { formatRupees } from '../../server/products/prices.js';
 
 const endpoint = '/admin/customers';
 const dateFormat = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
-function useCustomerRequest(path) {
-  const [result, setResult] = useState(null);
-  useEffect(() => {
-    let current = true;
-    api(path).then(
-      (data) => { if (current) setResult({ path, data }); },
-      (error) => { if (current) setResult({ path, error: error.message }); },
-    );
-    return () => { current = false; };
-  }, [path]);
-  return result?.path === path ? result : {};
+function useCustomerRequest(path, id) {
+  const query = useAdminQuery(path, id ? 'Customer details' : 'Customer directory', id ? {
+    refetchOnMount: 'always',
+    placeholderData: () => {
+      const summary = matchingAdminData(endpoint).flatMap(({ customers = [] }) => customers).find((record) => record.id === id);
+      return summary ? { summary } : undefined;
+    },
+  } : {});
+  return { data: query.data, error: query.error?.message };
 }
 
-export function CustomersPage({ staff, detail }) {
-  const [directory, setDirectory] = useState({ q: '', page: 1 });
+const customerName = (customer) => customer.name;
+const customerState = (customer) => customer.deactivatedAt ? 'Deactivated' : 'Active';
+const customerColumns = [
+  { key: 'name', label: 'Name', value: customerName, required: true, render: (customer, href) => <Link href={href} className="font-semibold underline">{customer.name}</Link> },
+  { key: 'email', label: 'Email', value: (customer) => customer.email },
+  { key: 'phone', label: 'Phone', value: (customer) => customer.phone },
+  { key: 'status', label: 'Status', value: customerState, render: (customer) => <CustomerStatus customer={customer} /> },
+  { key: 'joined', label: 'Joined', value: (customer) => customer.createdAt, render: (customer) => customer.createdAt ? dateFormat.format(new Date(customer.createdAt)) : '—' },
+];
+
+export function CustomersPage({ staff, detail, searchParams }) {
   return detail
-    ? <CustomerDetails key={detail} id={detail} editable={canEdit(staff, 'customers')} />
-    : <CustomerDirectory filter={directory} setFilter={setDirectory} />;
+    ? <CustomerDetails key={detail} id={detail} back={queryHref(endpoint, Object.fromEntries(searchParams))} editable={canEdit(staff, 'customers')} />
+    : <CustomerDirectory staff={staff} params={searchParams} />;
 }
 
-function CustomerDirectory({ filter: { q, page }, setFilter }) {
+function CustomerDirectory({ staff, params }) {
+  const { q, page } = listFilters(params);
   const query = new URLSearchParams({ q, page: String(page) });
   const { data, error } = useCustomerRequest(`${endpoint}?${query}`);
-
-  function search(event) {
-    event.preventDefault();
-    const searchText = new FormData(event.currentTarget).get('q');
-    setFilter({ q: String(searchText ?? '').trim(), page: 1 });
-  }
-
-  return (
-    <>
-      <PageHeader title="Customers" />
-      <form onSubmit={search} role="search" className="mb-5 flex max-w-lg flex-wrap items-end gap-2">
-        <div className="min-w-52 flex-1">
-          <Field label="Search by name, email or phone" name="q" type="search" defaultValue={q} maxLength={254} autoComplete="off" />
-        </div>
-        <Button type="submit"><Search className="size-4" aria-hidden="true" />Search</Button>
-      </form>
-      <FormAlert>{error}</FormAlert>
-      {!data && !error && <p role="status" className="text-sm text-muted">Loading Customers…</p>}
-      {data?.customers.length === 0 && (
-        <p role="status" className="text-sm text-muted">{q ? 'No Customers match your search.' : 'No Customers to display.'}</p>
-      )}
-      {data?.customers.length > 0 && (
-        <div className="overflow-x-auto rounded-md border border-border">
-          <table className="w-full min-w-[32rem] text-left text-sm">
-            <caption className="sr-only">Customers</caption>
-            <thead className="border-b border-border bg-background">
-              <tr>
-                <th scope="col" className="p-3">Name</th>
-                <th scope="col" className="p-3">Email</th>
-                <th scope="col" className="p-3">Phone</th>
-                <th scope="col" className="p-3">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {data.customers.map((customer) => (
-                <tr key={customer.id}>
-                  <th scope="row" className="p-3 font-semibold">
-                    <Link href={`/customers/${customer.id}`} className="underline underline-offset-2">{customer.name}</Link>
-                  </th>
-                  <td className="p-3 break-all">{customer.email}</td>
-                  <td className="p-3 whitespace-nowrap">{customer.phone}</td>
-                  <td className="p-3"><CustomerStatus customer={customer} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {(page > 1 || data?.hasMore) && (
-        <nav aria-label="Customer pages" className="mt-4 flex items-center justify-end gap-3">
-          <Button type="button" size="sm" disabled={page === 1} onClick={() => setFilter({ q, page: page - 1 })}>Previous</Button>
-          <span className="text-sm text-muted">Page {page}</span>
-          <Button type="button" size="sm" disabled={!data?.hasMore} onClick={() => setFilter({ q, page: page + 1 })}>Next</Button>
-        </nav>
-      )}
-    </>
-  );
+  return <>
+    <PageHeader title="Customers" />
+    <FormAlert>{error}</FormAlert>
+    <CollectionView label="Customers" staff={staff} path={endpoint} params={params} columns={customerColumns} rows={data?.customers} error={error}
+      getName={customerName} getHref={(customer) => endpoint + '/' + customer.id} paging={{ hasMore: data?.hasMore }}
+      renderCard={(customer) => <><p className="break-all text-sm text-muted">{customer.email}</p><CustomerStatus customer={customer} /></>} />
+  </>;
 }
 
 function CustomerStatus({ customer }) {
@@ -100,9 +60,9 @@ function CustomerStatus({ customer }) {
   </span>;
 }
 
-function CustomerDetails({ id, editable }) {
+function CustomerDetails({ id, editable, back }) {
   const path = `${endpoint}/${encodeURIComponent(id)}`;
-  const { data, error } = useCustomerRequest(path);
+  const { data, error } = useCustomerRequest(path, id);
   const [updated, setUpdated] = useState(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState({});
@@ -126,10 +86,10 @@ function CustomerDetails({ id, editable }) {
 
   return (
     <>
-      <Link href="/customers" className="mb-4 inline-flex items-center gap-2 text-sm font-semibold underline underline-offset-2">
+      <Link href={back} className="mb-4 inline-flex items-center gap-2 text-sm font-semibold underline underline-offset-2">
         <ArrowLeft className="size-4" aria-hidden="true" />Back to Customers
       </Link>
-      <PageHeader title={customer?.name ?? 'Customer'}>
+      <PageHeader title={customer?.name ?? data?.summary?.name ?? 'Customer'}>
         {customer && editable && (
           <Button type="button" disabled={pending} onClick={changeAccess}>
             {pending ? 'Saving…' : customer.deactivatedAt ? 'Reactivate' : 'Deactivate'}

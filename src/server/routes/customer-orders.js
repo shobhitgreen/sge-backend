@@ -3,6 +3,7 @@ import { cartVersion } from '../cart/cart.js';
 import { HttpError } from '../http/errors.js';
 import { cancellationReason, checkoutInput, deliveryAddressVersion } from '../orders/checkout-input.js';
 import { paymentMethod } from '../orders/customer-orders.js';
+import { sendDraftInvoice } from '../orders/invoice.js';
 
 const orderNotFound = () => new HttpError(404, 'not-found', 'There is no such Order.');
 
@@ -44,6 +45,12 @@ export function customerOrderRoutes(orders) {
     const order = await orders.find(response.locals.customer.id, request.params.orderNumber);
     if (!order) throw orderNotFound();
     response.json({ order });
+  });
+
+  router.get('/:orderNumber/invoice', async (request, response) => {
+    const order = await orders.find(response.locals.customer.id, request.params.orderNumber);
+    if (!order) throw orderNotFound();
+    await sendDraftInvoice(response, order);
   });
 
   router.post('/:orderNumber/cancel', async (request, response) => {

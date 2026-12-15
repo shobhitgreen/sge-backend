@@ -46,6 +46,60 @@ async function placeOrder(client, details) {
   return client.post(checkout, { requestId: randomUUID(), cartVersion, ...details });
 }
 
+test('tracked stock is debited once and returned on customer or staff cancellation', async () => {
+  const app = await startApp();
+  const staff = await app.signedInSuperAdmin();
+  const item = await product(staff);
+  await customer(app.client);
+  const pack = item.draft.packSizes[0];
+  const productPath = `/api/admin/products/${item.id}`;
+  const stockPath = `${productPath}/pack-sizes/${pack.id}/inventory`;
+  const stock = async () => (await staff.get('/api/admin/products')).body.products.find(({ id }) => id === item.id).inventory[0].quantity;
+  assert.equal((await staff.put(stockPath, { quantity: 2, lowStockThreshold: 1, backorder: false })).status, 200);
+
+  await add(app.client, item, 3);
+  const refused = await placeOrder(app.client, { address });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error.code, 'insufficient-stock');
+  assert.equal(await stock(), 2);
+  assert.equal((await app.client.put(`${cart}/items/${item.id}/${pack.id}`, { quantity: 2 })).status, 200);
+  const preview = await checkoutPreview(app.client);
+  const request = { requestId: randomUUID(), cartVersion: preview.cartVersion, address };
+  const first = await app.client.post(checkout, request);
+  assert.equal(first.status, 201);
+  assert.equal((await app.client.post(checkout, request)).status, 200);
+  assert.equal(await stock(), 0);
+  assert.equal((await app.client.post(`${orders}/${first.body.order.orderNumber}/cancel`, { reason: 'Changed plans' })).status, 200);
+  assert.equal(await stock(), 2);
+
+  await add(app.client, item);
+  const second = await placeOrder(app.client, { address });
+  assert.equal(second.status, 201);
+  assert.equal(await stock(), 1);
+  assert.equal((await staff.post(`${productPath}/archive`)).status, 200);
+  const update = `/api/admin/orders/${second.body.order.orderNumber}/status`;
+  assert.equal((await staff.put(update, { status: 'cancelled', reason: 'Changed plans' })).status, 200);
+  assert.equal((await staff.put(update, { status: 'cancelled', reason: 'Repeated request' })).status, 409);
+  assert.equal(await stock(), 2);
+});
+
+test('cancelling an order that recorded no stock debit does not create inventory', async () => {
+  const app = await startApp();
+  const staff = await app.signedInSuperAdmin();
+  const item = await product(staff);
+  await customer(app.client, 'no-stock@example.com');
+  const stock = async () => (await staff.get('/api/admin/products')).body.products.find(({ id }) => id === item.id).inventory;
+  assert.deepEqual(await stock(), []);
+  await add(app.client, item, 2);
+  const placed = await placeOrder(app.client, { address });
+  assert.equal(placed.status, 201);
+  assert.deepEqual(await stock(), []);
+  const pack = item.draft.packSizes[0];
+  assert.equal((await staff.put(`/api/admin/products/${item.id}/pack-sizes/${pack.id}/inventory`, { quantity: 5, lowStockThreshold: 0, backorder: false })).status, 200);
+  assert.equal((await app.client.post(`${orders}/${placed.body.order.orderNumber}/cancel`, { reason: 'Changed plans' })).status, 200);
+  assert.equal((await stock())[0].quantity, 5);
+});
+
 test('Checkout places an Order once, snapshots its lines and address, clears the Cart, and shows it to Staff', async () => {
   const app = await startApp();
   const staff = await app.signedInSuperAdmin();
@@ -224,4 +278,60 @@ test('Customers only see their own Orders and may cancel Placed or Confirmed Ord
     assert.equal((await app.client.post(`${orders}/${number}/cancel`)).status, 409);
     assert.equal((await app.client.get(`${orders}/${number}`)).body.order.status, state);
   }
+});
+
+
+test('only one Customer can check out the last tracked Pack size', async () => {
+  const app = await startApp();
+  const staff = await app.signedInSuperAdmin();
+  const item = await product(staff);
+  const other = app.newClient();
+  await customer(app.client);
+  await customer(other, 'last-pack@example.com');
+
+  const pack = item.draft.packSizes[0];
+  const inventory = `/api/admin/products/${item.id}/pack-sizes/${pack.id}/inventory`;
+  assert.equal((await staff.put(inventory, { quantity: 1, lowStockThreshold: 0, backorder: false })).status, 200);
+  const buyers = [app.client, other];
+  await Promise.all(buyers.map((buyer) => add(buyer, item)));
+  const requests = await Promise.all(buyers.map(async (buyer) => {
+    const { cartVersion } = await checkoutPreview(buyer);
+    return { requestId: randomUUID(), cartVersion, address };
+  }));
+
+  const results = await Promise.all(buyers.map((buyer, index) => buyer.post(checkout, requests[index])));
+  assert.deepEqual(results.map(({ status }) => status).sort(), [201, 409]);
+
+  const refusedIndex = results.findIndex(({ status }) => status === 409);
+  assert.equal(results[refusedIndex].body.error.code, 'insufficient-stock');
+  const refused = buyers[refusedIndex];
+  assert.deepEqual((await refused.get(orders)).body.orders, []);
+  assert.equal((await refused.get(cart)).body.cart.items[0].quantity, 1);
+});
+
+test('concurrent Customer cancellation requests return stock only once', async () => {
+  const app = await startApp();
+  const staff = await app.signedInSuperAdmin();
+  const item = await product(staff);
+  await customer(app.client);
+
+  const pack = item.draft.packSizes[0];
+  const inventory = `/api/admin/products/${item.id}/pack-sizes/${pack.id}/inventory`;
+  assert.equal((await staff.put(inventory, { quantity: 1, lowStockThreshold: 0, backorder: false })).status, 200);
+  await add(app.client, item);
+  const placed = await placeOrder(app.client, { address });
+  assert.equal(placed.status, 201);
+  const orderPath = `${orders}/${placed.body.order.orderNumber}`;
+
+  const results = await Promise.all([
+    app.client.post(`${orderPath}/cancel`, { reason: 'Delivery plans changed.' }),
+    app.client.post(`${orderPath}/cancel`, { reason: 'Delivery plans changed.' }),
+  ]);
+  assert.deepEqual(results.map(({ status }) => status).sort(), [200, 409]);
+  assert.equal(results.find(({ status }) => status === 409).body.error.code, 'order-not-cancellable');
+  assert.equal((await app.client.get(orderPath)).body.order.status, 'cancelled');
+
+  const catalogue = await staff.get('/api/admin/products');
+  const updated = catalogue.body.products.find(({ id }) => id === item.id);
+  assert.equal(updated.inventory[0].quantity, 1);
 });

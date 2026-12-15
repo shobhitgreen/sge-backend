@@ -43,7 +43,9 @@ test('the content import publishes the three existing Products with their slugs,
   await app.importContent();
   await app.importContent();
 
-  const products = (await app.client.get('/api/public/products')).body.products;
+  const catalog = (await app.client.get('/api/public/products')).body.products;
+  const products = await Promise.all(catalog.map(async ({ slug }) =>
+    (await app.client.get(`/api/public/productDetails/${slug}`)).body.product));
   assert.deepEqual(products.map(({ slug, kind, quotationLink }) => [slug, kind, quotationLink]), [
     ['cbg', 'display-only', false],
     ['dry-fertilizer', 'orderable', false],

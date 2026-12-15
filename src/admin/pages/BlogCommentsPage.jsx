@@ -4,6 +4,8 @@ import { Button, buttonVariants } from '@/components/ui/button.jsx';
 import { Field } from '@/components/ui/field.jsx';
 import { FormAlert } from '@/components/ui/form-alert.jsx';
 import { api } from '@/lib/api';
+import { useAdminQuery } from '@/lib/admin-query.js';
+import { updateDashboardCount } from '@/lib/admin-cache.js';
 import { Link } from '@/lib/route.jsx';
 
 const root = '/admin/blog/comments';
@@ -12,30 +14,16 @@ const dateTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeSty
 
 export function BlogCommentsPage({ status }) {
   const [page, setPage] = useState(1);
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState('');
+  const [mutationError, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [refreshing, setRefreshing] = useState(true);
-  const [reload, setReload] = useState(0);
-
+  const query = useAdminQuery(`${root}?status=${status}&page=${page}`, 'Comment moderation');
+  const result = query.data;
+  const error = mutationError || query.error?.message;
+  const refreshing = query.isFetching;
   useEffect(() => {
-    let active = true;
-    api(`${root}?status=${status}&page=${page}`).then((next) => {
-      if (!active) return;
-      if (!next.comments.length && page > 1) {
-        setPage(page - 1);
-        return;
-      }
-      setResult(next);
-      setRefreshing(false);
-    }, (failure) => {
-      if (!active) return;
-      setError(failure.message);
-      setRefreshing(false);
-    });
-    return () => { active = false; };
-  }, [status, page, reload]);
+    if (page > 1 && result && !result.comments.length) setPage(page - 1);
+  }, [page, result]);
 
   async function change(id, { path = '', method, body, notice }) {
     setError('');
@@ -44,8 +32,8 @@ export function BlogCommentsPage({ status }) {
     try {
       await api(`${root}/${id}${path}`, { method, body });
       setMessage(notice);
-      setRefreshing(true);
-      setReload((value) => value + 1);
+      if (path === '/status' && status === 'pending') updateDashboardCount('pendingComments', -1);
+      if (method === 'DELETE') updateDashboardCount('pendingComments', undefined);
       return true;
     } catch (failure) {
       setError(failure.message);
@@ -55,8 +43,6 @@ export function BlogCommentsPage({ status }) {
   }
 
   function turnPage(next) {
-    setResult(null);
-    setRefreshing(true);
     setError('');
     setMessage('');
     setPage(next);

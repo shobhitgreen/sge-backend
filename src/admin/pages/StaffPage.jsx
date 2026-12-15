@@ -1,45 +1,62 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import { KeyRound, UserPlus } from 'lucide-react';
+import { CollectionView } from '@/components/CollectionView.jsx';
+import { Link, navigate, queryHref } from '@/lib/route.jsx';
+import { RouteState } from '@/pages/RouteState.jsx';
 import { PageHeader } from '@/components/AdminLayout.jsx';
 import { Button } from '@/components/ui/button.jsx';
-import { Field } from '@/components/ui/field.jsx';
+import { EditorForm } from '@/components/ui/editor.jsx';
+import { controlClass, Field } from '@/components/ui/field.jsx';
+import { StateLabel } from '@/components/ui/state.jsx';
 import { FormAlert, FormSuccess } from '@/components/ui/form-alert.jsx';
 import { api } from '@/lib/api';
+import { setAdminData } from '@/lib/admin-cache.js';
+import { useAdminQuery } from '@/lib/admin-query.js';
 import { areas } from '@/lib/areas';
 import { formErrors } from '@/lib/form-errors';
 
-export function StaffPage() {
-  const [members, setMembers] = useState(null);
-  const [loadError, setLoadError] = useState(null);
-  const [adding, setAdding] = useState(false);
+const path = '/admin/staff';
+const staffName = (member) => member.name;
+const status = (member) => member.deactivated ? 'Deactivated' : 'Active';
+const columns = [
+  { key: 'name', label: 'Name', value: staffName, required: true, render: (member, href) => <Link href={href} className="font-semibold underline">{member.name}</Link> },
+  { key: 'email', label: 'Email', value: (member) => member.email },
+  { key: 'role', label: 'Role', value: (member) => member.isSuperAdmin ? 'Super Admin' : 'Staff member' },
+  { key: 'status', label: 'Status', value: status, render: (member) => <Badge tone={member.deactivated ? 'warning' : undefined}>{status(member)}</Badge> },
+];
+const options = ['Active', 'Deactivated'].map((label) => ({ value: label, label }));
+const filters = [{ key: 'status', label: 'Status', all: 'All statuses', options, match: (member, value) => status(member) === value }];
 
-  useEffect(() => {
-    api('/admin/staff').then(({ staff }) => setMembers(staff), (error) => setLoadError(error.message));
-  }, []);
+export function StaffPage({ staff, searchParams }) {
+  const query = useAdminQuery(path, 'Staff directory');
+  const members = query.data?.staff;
+  const loadError = query.error?.message;
+  const setMembers = (update) => setAdminData(path, (current) => ({ staff: update(current?.staff ?? []) }));
+  const record = searchParams.get('record');
+  const adding = record === 'new';
+  const member = members?.find(({ id }) => id === record);
+  const href = (record = '') => queryHref(path, { ...Object.fromEntries(searchParams), record });
+  const close = () => navigate(href());
 
-  const replace = (updated) => setMembers((current) => current.map((member) => (member.id === updated.id ? updated : member)));
+  const replace = (updated) => setMembers((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+  if (members && record && !adding && !member) return <RouteState />;
 
-  return (
-    <>
-      <PageHeader title="Staff" description="Create Staff member accounts and choose what each person can see and change.">
-        {!adding && <Button variant="forest" onClick={() => setAdding(true)}><UserPlus className="size-4" aria-hidden="true" />Add Staff member</Button>}
-      </PageHeader>
-      {adding && (
-        <NewStaffForm
-          onCancel={() => setAdding(false)}
-          onCreated={(staff) => {
-            setMembers((current) => [...current, staff]);
-            setAdding(false);
-          }}
-        />
-      )}
-      <FormAlert>{loadError}</FormAlert>
-      {members === null && !loadError && <p className="text-muted" role="status">Loading…</p>}
-      <ul className="grid gap-4">
-        {members?.map((member) => <StaffCard key={member.id} member={member} onChange={replace} />)}
-      </ul>
-    </>
-  );
+  return <>
+    <PageHeader title={member?.name ?? (record === 'new' ? 'New staff account' : record ? 'Staff account' : 'Staff')} description={!record ? 'Manage staff accounts and permissions.' : undefined}>
+      {record ? <Link href={href()} className="text-sm font-semibold underline">Back to Staff</Link>
+        : <Button type="button" variant="primary" onClick={() => navigate(href('new'))}><UserPlus size={16} aria-hidden="true" />Add Staff member</Button>}
+    </PageHeader>
+    <FormAlert>{loadError}</FormAlert>
+    {adding && members && <NewStaffForm onCancel={close} onCreated={(created) => {
+      setMembers((current) => current.some(({ id }) => id === created.id) ? current : [...current, created]);
+      close();
+    }} />}
+    {member && <ul className="grid gap-3"><StaffCard key={member.id} member={member} onChange={replace} /></ul>}
+    {!record && <CollectionView label="Staff" staff={staff} path={path} params={searchParams} columns={columns} rows={members} error={loadError}
+      getName={staffName} getHref={({ id }) => queryHref(path, { record: id })} filters={filters}
+      searchText={(member) => [member.name, member.email].join(' ')}
+      renderCard={(member) => <><p className="break-all text-sm text-muted">{member.email}</p><Badge tone={member.deactivated ? 'warning' : undefined}>{status(member)}</Badge></>} />}
+  </>;
 }
 
 function NewStaffForm({ onCreated, onCancel }) {
@@ -64,26 +81,18 @@ function NewStaffForm({ onCreated, onCancel }) {
   }
 
   return (
-    <section className="mb-6 max-w-xl rounded-[1.35rem] border border-border bg-card p-6">
-      <h2 className="text-lg font-semibold">New Staff member</h2>
-      <p className="mt-1 text-sm text-muted">They start with no Permissions. Share the initial password with them privately; they can change it in Settings.</p>
-      <form className="mt-5 grid gap-4" onSubmit={submit} noValidate>
-        <Field label="Name" name="name" autoComplete="off" required error={errors.name} />
-        <Field label="Email" name="email" type="email" autoComplete="off" required error={errors.email} />
-        <Field label="Initial password" name="password" type="password" autoComplete="new-password" minLength={12} required error={errors.password} />
-        <FormAlert>{errors.form}</FormAlert>
-        <div className="flex gap-3">
-          <Button type="submit" variant="forest" disabled={pending}>{pending ? 'Creating…' : 'Create'}</Button>
-          <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
-        </div>
-      </form>
-    </section>
+    <EditorForm title="New Staff member" saveLabel="Create" onSubmit={submit} onCancel={onCancel} pending={pending} error={errors.form}>
+      <p className="text-sm text-muted">They start with no Permissions. Share the initial password with them privately; they can change it in Settings.</p>
+      <Field label="Name" name="name" autoComplete="off" required error={errors.name} />
+      <Field label="Email" name="email" type="email" autoComplete="off" required error={errors.email} />
+      <Field label="Initial password" name="password" type="password" autoComplete="new-password" minLength={12} required error={errors.password} />
+    </EditorForm>
   );
 }
 
 function StaffCard({ member, onChange }) {
   return (
-    <li className="rounded-[1.35rem] border border-border bg-card p-5">
+    <li className="rounded-md border border-border bg-panel p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="font-semibold">{member.name}</p>
@@ -100,8 +109,7 @@ function StaffCard({ member, onChange }) {
 }
 
 function Badge({ tone, children }) {
-  const colours = tone === 'warning' ? 'bg-amber/20 text-ink' : 'bg-sage text-forest';
-  return <span className={`rounded-full px-3 py-1 text-xs font-semibold ${colours}`}>{children}</span>;
+  return <StateLabel tone={tone === 'warning' ? 'waiting' : 'live'}>{children}</StateLabel>;
 }
 
 function MemberControls({ member, onChange }) {
@@ -134,8 +142,8 @@ function MemberControls({ member, onChange }) {
       />
       <div className="flex flex-wrap gap-3">
         {member.deactivated
-          ? <Button variant="outline" size="sm" disabled={pending} onClick={() => change('POST', 'reactivate', undefined, `${member.name} can log in again.`)}>Reactivate</Button>
-          : <Button variant="outline" size="sm" disabled={pending} onClick={() => change('POST', 'deactivate', undefined, `${member.name} has been signed out and can no longer log in.`)}>Deactivate</Button>}
+          ? <Button variant="secondary" size="sm" disabled={pending} onClick={() => change('POST', 'reactivate', undefined, `${member.name} can log in again.`)}>Reactivate</Button>
+          : <Button variant="secondary" size="sm" disabled={pending} onClick={() => change('POST', 'deactivate', undefined, `${member.name} has been signed out and can no longer log in.`)}>Deactivate</Button>}
         {!resetting && <Button variant="ghost" size="sm" onClick={() => setResetting(true)}><KeyRound className="size-4" aria-hidden="true" />Reset password</Button>}
       </div>
       {resetting && (
@@ -166,14 +174,14 @@ function PermissionsEditor({ member, pending, onSave }) {
   }
 
   return (
-    <fieldset className="rounded-xl border border-border p-4">
+    <fieldset className="rounded-md border border-border p-4">
       <legend className="px-1 text-sm font-semibold">Permissions</legend>
       <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
         {areas.map((area) => (
           <PermissionSelect key={area.id} label={area.label} value={permissions[area.id] ?? ''} onChange={(level) => choose(area.id, level)} />
         ))}
       </div>
-      <Button className="mt-4" variant="forest" size="sm" disabled={pending || !changed} onClick={() => onSave(permissions)}>Save Permissions</Button>
+      <Button className="mt-4" variant="primary" size="sm" disabled={pending || !changed} onClick={() => onSave(permissions)}>Save Permissions</Button>
     </fieldset>
   );
 }
@@ -187,7 +195,7 @@ function PermissionSelect({ label, value, onChange }) {
         id={id}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="min-h-9 rounded-lg border border-border bg-card px-2.5 text-sm outline-none focus:border-forest focus:ring-2 focus:ring-amber/40"
+        className={controlClass + ' w-auto min-w-36 text-sm'}
       >
         <option value="">No Permission</option>
         <option value="view">View</option>
@@ -209,7 +217,7 @@ function ResetPasswordForm({ pending, error, onReset, onCancel }) {
     >
       <Field label="New password" name="password" type="password" autoComplete="new-password" minLength={12} required error={error} />
       <div className="flex gap-3">
-        <Button type="submit" variant="forest" size="sm" disabled={pending}>Set new password</Button>
+        <Button type="submit" variant="primary" size="sm" disabled={pending}>Set new password</Button>
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>
       </div>
     </form>

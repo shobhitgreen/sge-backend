@@ -50,8 +50,10 @@ test('each Product has its own FAQs, shown with it on the Products page', async 
   await published(superAdmin, '/api/admin/products', { ...product, name: 'Liquid organic fertilizer', slug: 'liquid-fertilizer' }, 'product');
 
   await published(superAdmin, `/api/admin/faqs/product:${productId}`, bags, 'faq');
+  await superAdmin.post(`/api/admin/faqs/product:${productId}`, where);
 
-  const [dry, liquid] = (await app.client.get('/api/public/products')).body.products;
+  const [dry, liquid] = await Promise.all(['dry-fertilizer', 'liquid-fertilizer'].map(async (slug) =>
+    (await app.client.get(`/api/public/productDetails/${slug}`)).body.product));
   assert.deepEqual(dry.faqs.map(({ question, answer }) => ({ question, answer })), [bags]);
   assert.deepEqual(liquid.faqs, []);
   assert.deepEqual((await app.client.get('/api/public/faqs/products')).body.faqs, [], 'the Products page list is separate');
@@ -132,21 +134,25 @@ test('Staff members with the FAQs Permission see every FAQ place, named', async 
   assert.deepEqual(places.map(({ place, label, page }) => [place, label, page]), [
     ['products', 'Products page', '/products'],
     ['general', 'General', '/faq'],
-    [`product:${productId}`, 'Product: Dry organic fertilizer', '/products'],
+    [`product:${productId}`, 'Product: Dry organic fertilizer', '/products/dry-fertilizer'],
     [`project:${projectId}`, 'Project: Meerut', '/projects/meerut'],
   ]);
 });
 
-test('publishing a Project FAQ refreshes its Project page, and a Product FAQ the Products page', async () => {
+test('publishing scoped FAQs refreshes their published detail pages', async () => {
   const website = await startFakeWebsite();
   const app = await startApp({ config: { website: website.config } });
   const superAdmin = await app.signedInSuperAdmin();
   const projectId = await published(superAdmin, '/api/admin/projects', project, 'project');
   const productId = await published(superAdmin, '/api/admin/products', product, 'product');
+  const edited = await superAdmin.put(`/api/admin/products/${productId}`, { ...product, slug: 'fertilizer-draft' });
+  assert.equal(edited.status, 200);
   website.requests.length = 0;
 
   await published(superAdmin, `/api/admin/faqs/project:${projectId}`, where, 'faq');
   await published(superAdmin, `/api/admin/faqs/product:${productId}`, bags, 'faq');
 
-  assert.deepEqual(website.requests.map(({ body }) => body), [{ paths: ['/projects/meerut'] }, { paths: ['/products'] }]);
+  assert.deepEqual(website.requests.map(({ body }) => body), [{ paths: ['/projects/meerut'] }, { paths: ['/products/dry-fertilizer'] }]);
+  const { places } = (await superAdmin.get('/api/admin/faqs/places')).body;
+  assert.equal(places.find(({ place }) => place === `product:${productId}`).page, '/products/dry-fertilizer');
 });

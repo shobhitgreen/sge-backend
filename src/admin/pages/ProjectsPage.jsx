@@ -1,13 +1,19 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, FolderPlus, ImageIcon, Plus, X } from 'lucide-react';
+import { Link, navigate, queryHref } from '@/lib/route.jsx';
+import { RouteState } from '@/pages/RouteState.jsx';
+import { ArrowDown, ArrowUp, FolderPlus, Plus, X } from 'lucide-react';
+import { PublishableView } from '@/components/PublishableView.jsx';
+import { ProjectProseEditor } from '@/components/ProjectProseEditor.jsx';
 import { PageHeader } from '@/components/AdminLayout.jsx';
 import { FaqsLink } from '@/components/FaqsLink.jsx';
 import { ImageListPicker, ImagePicker } from '@/components/images/ImagePicker.jsx';
 import { SeoDetails, seoFromForm } from '@/components/SeoFields.jsx';
-import { PublishingControls, PublishingMessages, StatusBadge, usePublishableList } from '@/components/publishing.jsx';
+import { PublishingControls, PublishingMessages, StatusBadge, statuses, usePublishableList } from '@/components/publishing.jsx';
 import { Button } from '@/components/ui/button.jsx';
+import { EditorForm, useContentEdits } from '@/components/ui/editor.jsx';
 import { Field } from '@/components/ui/field.jsx';
 import { FormAlert } from '@/components/ui/form-alert.jsx';
+import { ItemList, ItemRow, Thumbnail } from '@/components/ui/item-list.jsx';
 import { RowsEditor } from '@/components/ui/rows-editor.jsx';
 import { canEdit, canEditImages } from '@/lib/areas';
 import { formErrors } from '@/lib/form-errors';
@@ -48,56 +54,77 @@ const tableState = (table) => ({
   total: table?.total ? figureRow(table.total) : { key: crypto.randomUUID(), ...emptyFigure() },
 });
 
-export function ProjectsPage({ staff }) {
+export function ProjectsPage({ staff, detail, searchParams }) {
   const editable = canEdit(staff, 'projects');
   const list = usePublishableList('/admin/projects', { listName: 'projects', itemName: 'project' });
-  const [adding, setAdding] = useState(false);
+  const adding = detail === 'new';
+  const selected = detail && !adding ? list.items?.findIndex(({ id }) => id === detail) : undefined;
+  const view = Object.fromEntries(searchParams);
+  const copyId = adding ? view.copy : undefined;
+  delete view.copy;
+  const path = '/admin/projects';
+  const href = (suffix = '', extra = {}) => queryHref(path + suffix, { ...view, ...extra });
+  const back = () => navigate(href());
+  const copy = list.items?.find(({ id }) => id === copyId)?.draft;
+  const stages = [...new Set(list.items?.map(({ draft }) => draft.status).filter(Boolean))].sort();
+  if (copyId && list.items && !copy) return <RouteState />;
+  if (selected === -1) return <RouteState />;
 
   return (
     <>
       <PageHeader
-        title="Projects"
-        description="The company's plants and sites, each with its own page and Project Gallery. Changes are saved as a Draft; the website shows them once you publish."
+        title={adding ? (copyId ? 'Duplicate project' : 'New project') : list.items?.[selected]?.draft.title ?? (detail ? 'Project details' : 'Projects')}
+        description={!detail ? "The company's plants and sites, each with its own page and Project Gallery." : undefined}
       >
-        {editable && !adding && <Button variant="forest" onClick={() => setAdding(true)}><FolderPlus className="size-4" aria-hidden="true" />Add Project</Button>}
+        {editable && !detail && <Button variant="primary" onClick={() => navigate(href('/new'))}><FolderPlus className="size-4" aria-hidden="true" />Add Project</Button>}
+        {selected >= 0 && <FaqsLink staff={staff} place={`project:${detail}`} name={list.items[selected].draft.title} />}
       </PageHeader>
-      {adding && (
+      {adding && list.items && (
         <ProjectForm
           title="New Project"
           staff={staff}
-          onCancel={() => setAdding(false)}
-          onSave={async (details) => {
+          initial={copy && { ...copy, title: (copy.title + ' (copy)').slice(0, maxTitleLength), slug: '' }}
+          onCancel={back}
+          onSave={async (details, markSaved) => {
             await list.create(details, `${details.title} saved as a Draft. Publish to show it on the website.`);
-            setAdding(false);
+            markSaved();
+            back();
           }}
         />
       )}
-      <PublishingMessages list={list} />
-      {list.items?.length === 0 && <p className="text-muted">No Projects yet.</p>}
-      <ol className="grid gap-4">
-        {list.items?.map((project, index) => (
-          <ProjectCard key={project.id} list={list} index={index} staff={staff} editable={editable} />
-        ))}
-      </ol>
+      {detail && <Link href={href()} className="mb-4 inline-block text-sm font-semibold underline">Back to Projects</Link>}
+      {detail ? <PublishingMessages list={list} /> : <PublishableView list={list} staff={staff} editable={editable}
+        label="Projects" path={path} params={searchParams} getName={({ draft }) => draft.title}
+        getHref={({ id }) => path + '/' + id} getImage={({ draft }) => draft.coverImage}
+        extraColumns={[
+          { key: 'stage', label: 'Project stage', value: ({ draft }) => draft.status },
+          { key: 'location', label: 'Location', value: ({ draft }) => draft.location },
+        ]}
+        filters={[{ key: 'stage', label: 'Project stage', all: 'All stages', options: stages.map((value) => ({ value, label: value })), match: ({ draft }, value) => draft.status === value }]}
+        searchText={({ draft }) => [draft.title, draft.slug, draft.status, draft.location].join(' ')}
+        renderDetails={({ draft }) => <p className="text-sm text-muted">{draft.status}</p>}
+        onDuplicate={({ id }) => navigate(href('/new', { copy: id }))} />}
+      {selected >= 0 && <ItemList label="Selected record"><ProjectCard key={detail} list={list} index={selected} staff={staff} editable={editable} selected back={back} /></ItemList>}
     </>
   );
 }
 
-function ProjectCard({ list, index, staff, editable }) {
-  const [editing, setEditing] = useState(false);
+function ProjectCard({ list, index, staff, editable, selected = false, back }) {
   const { id, draft, status } = list.items[index];
 
-  if (editing) {
+  if (selected && editable) {
     return (
       <li>
         <ProjectForm
           title={`Edit ${draft.title}`}
           staff={staff}
+          status={status}
           initial={draft}
-          onCancel={() => setEditing(false)}
-          onSave={async (details) => {
+          onCancel={back}
+          onSave={async (details, markSaved) => {
             await list.save(id, details);
-            setEditing(false);
+            markSaved();
+            back();
           }}
         />
       </li>
@@ -105,26 +132,29 @@ function ProjectCard({ list, index, staff, editable }) {
   }
 
   return (
-    <li className="flex flex-wrap items-center gap-4 rounded-[1.35rem] border border-border bg-card p-4">
-      {draft.coverImage
-        ? <img src={draft.coverImage.sizes.small.url} alt="" className="h-16 w-24 rounded-xl bg-sage object-cover" />
-        : <span className="grid h-16 w-24 place-items-center rounded-xl bg-sage text-forest" aria-hidden="true"><ImageIcon className="size-6" /></span>}
-      <div className="min-w-0 flex-1">
-        <p className="font-semibold">{draft.title}</p>
-        <p className="text-sm text-muted">{draft.status} · /projects/{draft.slug} · {draft.detailImages.length} detail images</p>
-      </div>
-      <StatusBadge status={status} />
-      <FaqsLink staff={staff} place={`project:${id}`} name={draft.title} />
-      {editable && <PublishingControls list={list} index={index} name={draft.title} onEdit={() => setEditing(true)} />}
-    </li>
+    <ItemRow
+      tone={statuses[status].tone}
+      media={<Thumbnail image={draft.coverImage} />}
+      title={selected ? draft.title : <Link href={`/admin/projects/${id}`} className="hover:underline">{draft.title}</Link>}
+      details={<span>{draft.status}<span className="mt-0.5 block">/projects/{draft.slug}</span><span className="mt-0.5 block">{draft.detailImages.length} detail images</span></span>}
+      state={<StatusBadge status={status} />}
+      actions={(
+        <>
+          <FaqsLink staff={staff} place={`project:${id}`} name={draft.title} />
+          {editable && <PublishingControls list={list} index={index} name={draft.title} onEdit={() => navigate(`/admin/projects/${id}`)} />}
+        </>
+      )}
+    />
   );
 }
 
-function ProjectForm({ title, staff, initial, onSave, onCancel }) {
+function ProjectForm({ title, staff, initial, status, onSave, onCancel }) {
+  const editing = useContentEdits();
+  const changed = (setter) => (value) => { editing.markDirty(); setter(value); };
   const [projectTitle, setProjectTitle] = useState(initial?.title ?? '');
   const [seoImage, setSeoImage] = useState(initial?.seo?.image ?? null);
   const [slug, setSlug] = useState(initial?.slug ?? '');
-  const [slugEdited, setSlugEdited] = useState(Boolean(initial));
+  const [slugEdited, setSlugEdited] = useState(Boolean(initial?.slug));
   const [keyFigures, setKeyFigures] = useState((initial?.keyFigures ?? []).map(figureRow));
   const [tables, setTables] = useState((initial?.figureTables ?? []).map(tableState));
   const [steps, setSteps] = useState((initial?.steps ?? []).map((step) => ({ key: crypto.randomUUID(), ...step })));
@@ -166,7 +196,7 @@ function ProjectForm({ title, staff, initial, onSave, onCancel }) {
         heroImageId: heroImage?.id ?? null,
         coverImageId: coverImage?.id ?? null,
         detailImages: detailImages.map(({ image, caption }) => ({ imageId: image.id, caption })),
-      });
+      }, editing.markSaved);
     } catch (error) {
       setErrors(formErrors(error));
       setPending(false);
@@ -174,14 +204,12 @@ function ProjectForm({ title, staff, initial, onSave, onCancel }) {
   }
 
   /** @param {number} index @param {object} change */
-  const changeTable = (index, change) => setTables((current) => current.map((table, at) => (at === index ? { ...table, ...change } : table)));
+  const changeTable = (index, change) => changed(setTables)((current) => current.map((table, at) => (at === index ? { ...table, ...change } : table)));
 
   return (
-    <section className="mb-6 max-w-4xl rounded-[1.35rem] border border-border bg-card p-6">
-      <h2 className="text-lg font-semibold">{title}</h2>
-      <form className="mt-5 grid gap-6" onSubmit={submit} noValidate>
+    <EditorForm title={title} status={initial ? status : undefined} onSubmit={submit} onCancel={onCancel} editing={editing} pending={pending} error={errors.form}>
         <div className="grid gap-4">
-          <h3 className="font-semibold text-forest">About the Project</h3>
+          <h3 className="text-lg font-bold">About the Project</h3>
           <Field label="Title" name="title" value={projectTitle} onChange={(event) => setProjectTitle(event.target.value)} autoComplete="off" required maxLength={maxTitleLength} error={errors.title} />
           <Field
             label="Slug (the Project's page is /projects/ followed by this)"
@@ -198,30 +226,30 @@ function ProjectForm({ title, staff, initial, onSave, onCancel }) {
           </div>
           <Field label="Location (full address)" name="location" defaultValue={initial?.location} autoComplete="off" required maxLength={maxLocationLength} error={errors.location} />
           <Field label="Summary (shown in the Projects list)" name="summary" multiline defaultValue={initial?.summary} required maxLength={maxSummaryLength} error={errors.summary} />
-          <SeoDetails initial={initial?.seo} image={seoImage} setImage={setSeoImage} imagesEditable={imagesEditable} errors={errors} />
-          <Field label="Introduction (shown at the top of the Project page; leave a blank line between paragraphs)" name="intro" multiline defaultValue={initial?.intro} maxLength={maxLongTextLength} error={errors.intro} />
+          <SeoDetails initial={initial?.seo} image={seoImage} setImage={changed(setSeoImage)} imagesEditable={imagesEditable} errors={errors} publicPath={'/projects/' + shownSlug} />
+          <ProjectProseEditor onEdit={editing.markDirty} label="Project introduction" name="intro" initial={initial?.intro} limit={maxLongTextLength} error={errors.intro} />
         </div>
 
         <div className="grid gap-4">
-          <h3 className="font-semibold text-forest">Key figures</h3>
+          <h3 className="text-lg font-bold">Key figures</h3>
           <Field label="Caption under each figure, such as Daily capacity (optional)" name="keyFiguresTitle" defaultValue={initial?.keyFiguresTitle} autoComplete="off" maxLength={maxShortTextLength} error={errors.keyFiguresTitle} />
-          <RowsEditor legend="Figures" itemName="figure" rows={keyFigures} onChange={setKeyFigures} columns={figureColumns} newRow={emptyFigure} max={maxKeyFigures} error={errors.keyFigures} />
+          <RowsEditor legend="Figures" itemName="figure" rows={keyFigures} onChange={changed(setKeyFigures)} columns={figureColumns} newRow={emptyFigure} max={maxKeyFigures} error={errors.keyFigures} />
         </div>
 
         <div className="grid gap-4">
-          <h3 className="font-semibold text-forest">Figure tables</h3>
+          <h3 className="text-lg font-bold">Figure tables</h3>
           {tables.map((table, index) => (
-            <fieldset key={table.key} className="grid gap-3 rounded-xl border border-border p-4">
+            <fieldset key={table.key} className="grid gap-3 rounded-md border border-border p-4">
               <legend className="float-left text-sm font-semibold">Table {index + 1}</legend>
               <div className="flex justify-end">
                 <div className="flex gap-1">
-                  <Button type="button" variant="ghost" size="sm" disabled={index === 0} onClick={() => setTables(moved(tables, index, -1))} aria-label={`Move table ${index + 1} up`}><ArrowUp className="size-4" aria-hidden="true" /></Button>
-                  <Button type="button" variant="ghost" size="sm" disabled={index === tables.length - 1} onClick={() => setTables(moved(tables, index, 1))} aria-label={`Move table ${index + 1} down`}><ArrowDown className="size-4" aria-hidden="true" /></Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setTables(tables.filter((_, at) => at !== index))} aria-label={`Remove table ${index + 1}`}><X className="size-4" aria-hidden="true" /></Button>
+                  <Button type="button" variant="ghost" size="icon" disabled={index === 0} onClick={() => changed(setTables)(moved(tables, index, -1))} aria-label={`Move table ${index + 1} up`}><ArrowUp className="size-4" aria-hidden="true" /></Button>
+                  <Button type="button" variant="ghost" size="icon" disabled={index === tables.length - 1} onClick={() => changed(setTables)(moved(tables, index, 1))} aria-label={`Move table ${index + 1} down`}><ArrowDown className="size-4" aria-hidden="true" /></Button>
+                  <Button type="button" variant="danger" size="icon" onClick={() => changed(setTables)(tables.filter((_, at) => at !== index))} aria-label={`Remove table ${index + 1}`}><X className="size-4" aria-hidden="true" /></Button>
                 </div>
               </div>
               <Field label="Title" value={table.title} onChange={(event) => changeTable(index, { title: event.target.value })} autoComplete="off" maxLength={maxShortTextLength} />
-              <Field label="Text (optional)" multiline value={table.text} onChange={(event) => changeTable(index, { text: event.target.value })} maxLength={maxLongTextLength} />
+              <ProjectProseEditor onEdit={editing.markDirty} label="Table text (optional)" value={table.text} onChange={(text) => changeTable(index, { text })} limit={maxLongTextLength} />
               <RowsEditor legend="Rows" itemName="row" rows={table.rows} onChange={(rows) => changeTable(index, { rows })} columns={figureColumns} newRow={emptyFigure} max={maxFigureRows} />
               <RowsEditor
                 legend="Total (optional; leave the label empty for none)"
@@ -235,18 +263,18 @@ function ProjectForm({ title, staff, initial, onSave, onCancel }) {
             </fieldset>
           ))}
           {tables.length < maxFigureTables && (
-            <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => setTables([...tables, tableState()])}><Plus className="size-4" aria-hidden="true" />Add table</Button>
+            <Button type="button" variant="secondary" size="sm" className="justify-self-start" onClick={() => changed(setTables)([...tables, tableState()])}><Plus className="size-4" aria-hidden="true" />Add table</Button>
           )}
           <FormAlert>{errors.figureTables}</FormAlert>
         </div>
 
         <div className="grid gap-4">
-          <h3 className="font-semibold text-forest">Process</h3>
+          <h3 className="text-lg font-bold">Process</h3>
           <RowsEditor
             legend="Stages, in order"
             itemName="stage"
             rows={steps}
-            onChange={setSteps}
+            onChange={changed(setSteps)}
             columns={stepColumns}
             newRow={() => ({ title: '', text: '', noteTitle: '', noteText: '' })}
             max={maxSteps}
@@ -255,18 +283,18 @@ function ProjectForm({ title, staff, initial, onSave, onCancel }) {
         </div>
 
         <div className="grid gap-4">
-          <h3 className="font-semibold text-forest">Project Gallery</h3>
+          <h3 className="text-lg font-bold">Project Gallery</h3>
           <div className="grid gap-4 sm:grid-cols-2">
-            <ImagePicker label="Hero image (behind the Project page title)" value={heroImage} onChange={setHeroImage} editable={imagesEditable} />
-            <ImagePicker label="Cover image (in the Projects list)" value={coverImage} onChange={setCoverImage} editable={imagesEditable} />
+            <ImagePicker label="Hero image (behind the Project page title)" value={heroImage} onChange={changed(setHeroImage)} editable={imagesEditable} />
+            <ImagePicker label="Cover image (in the Projects list)" value={coverImage} onChange={changed(setCoverImage)} editable={imagesEditable} />
           </div>
           <FormAlert>{errors.heroImageId ?? errors.coverImageId}</FormAlert>
           <Field label="Gallery title (optional)" name="galleryTitle" defaultValue={initial?.galleryTitle} autoComplete="off" maxLength={maxShortTextLength} error={errors.galleryTitle} />
-          <Field label="Gallery text (optional)" name="galleryText" multiline defaultValue={initial?.galleryText} maxLength={maxLongTextLength} error={errors.galleryText} />
+          <ProjectProseEditor onEdit={editing.markDirty} label="Gallery text (optional)" name="galleryText" initial={initial?.galleryText} limit={maxLongTextLength} error={errors.galleryText} />
           <ImageListPicker
             label="Detail images"
             value={detailImages}
-            onChange={setDetailImages}
+            onChange={changed(setDetailImages)}
             editable={imagesEditable}
             max={maxDetailImages}
             captions={{ label: 'Caption', maxLength: maxCaptionLength }}
@@ -274,12 +302,6 @@ function ProjectForm({ title, staff, initial, onSave, onCancel }) {
           <FormAlert>{errors.detailImages}</FormAlert>
         </div>
 
-        <FormAlert>{errors.form}</FormAlert>
-        <div className="flex gap-3">
-          <Button type="submit" variant="forest" disabled={pending}>{pending ? 'Saving…' : 'Save Draft'}</Button>
-          <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
-        </div>
-      </form>
-    </section>
+    </EditorForm>
   );
 }

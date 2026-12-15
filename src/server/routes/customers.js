@@ -6,6 +6,7 @@ import { HttpError } from '../http/errors.js';
 import { cartRoutes } from './cart.js';
 import { customerBlogCommentRoutes } from './blog-comments.js';
 import { checkoutRoutes, customerOrderRoutes } from './customer-orders.js';
+import { customerReviewRoutes } from './product-reviews.js';
 
 const notSignedIn = () => new HttpError(401, 'not-signed-in', 'Log in to continue.');
 const limited = () => new HttpError(429, 'too-many-attempts', customerRetryMessage);
@@ -17,9 +18,11 @@ const addressNotFound = () => new HttpError(404, 'not-found', 'There is no such 
  *   cart: ReturnType<typeof import('../cart/cart.js').createCart>,
  *   orders: ReturnType<typeof import('../orders/customer-orders.js').createCustomerOrders>,
  *   blogComments: import('../blog/comments.js').BlogComments,
+ *   reviews: import('../products/reviews.js').ProductReviews,
+ *   images: import('../images/images.js').Images,
  *   secureCookies: boolean,
  * }} dependencies */
-export function customerRoutes({ customers, addresses, cart, orders, blogComments, secureCookies }) {
+export function customerRoutes({ customers, addresses, cart, orders, blogComments, reviews, images, secureCookies }) {
   const router = Router();
   const cookieOptions = { httpOnly: true, sameSite: /** @type {const} */ ('strict'), secure: secureCookies, path: '/api/customer' };
   router.use((request, response, next) => {
@@ -71,6 +74,7 @@ export function customerRoutes({ customers, addresses, cart, orders, blogComment
   router.use('/checkout', signedIn, checkoutRoutes({ orders, addresses, cart }));
   router.use('/orders', signedIn, customerOrderRoutes(orders));
   router.use('/blog', signedIn, customerBlogCommentRoutes(blogComments));
+  router.use(signedIn, customerReviewRoutes({ reviews, images }));
 
   router.put('/profile', signedIn, async (request, response) => {
     const profile = customerProfile(request.body ?? {});

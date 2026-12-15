@@ -1,0 +1,1600 @@
+SHOBHIT GREEN ENERGY BACKEND
+Implemented features and API endpoints
+
+Local base URL: http://127.0.0.1:3200
+
+USING THE API
+-------------
+Use the same base URL for login and later requests. In Postman, keep cookies
+enabled. Customer login sets sge_customer. Staff login sets sge_staff.
+For POST, PUT, PATCH, and DELETE, send Origin matching APP_ORIGIN exactly.
+For JSON bodies, send Content-Type: application/json. Image uploads use
+multipart/form-data. Replace :id and other path parameters with actual values.
+Errors have error.code and error.message, plus error.fields or error.details
+where applicable. Prices and totals are in whole paise.
+
+IMPLEMENTED FEATURES
+--------------------
+- Staff sign-in, password settings, and per-area view and edit Permissions.
+- Super Admin setup and password reset through CLI commands, with Staff
+  management through the admin panel.
+- Image library with original upload validation, WebP image sizes, alt text,
+  and local or S3-compatible storage.
+- Draft and Published content for Team Members, Products, Projects, FAQs,
+  and custom Gallery Albums. Published Projects also appear as Albums.
+- Products with Orderable and Display-only types, Pack sizes, GST-inclusive
+  prices, and stock availability.
+- Customer signup, sign-in, profile, password, and saved delivery addresses.
+- Staff Customer search, details, read-only Order history, deactivation,
+  and reactivation. Deactivation ends the Customer's sessions.
+- Persistent Customer Cart, quantity updates, and retry-safe guest Cart merge.
+- Cash-on-delivery Checkout with Cart and address revalidation, numbered
+  Orders with saved details, Customer Order history, and cancellation.
+- Staff Orders with search, status filters, fulfilment, status history,
+  Customer-visible cancellation reasons, and internal notes.
+- Downloadable draft invoices for Staff and Customers, with GST and HSN
+  configurable per Pack size.
+- Blog Posts and categories with Draft and Published content, inline
+  images, and import of the eight existing articles.
+
+PUBLIC API
+----------
+GET /api/health                     Check API and database readiness
+GET /api/public/team-members        List Published Team Members
+GET /api/public/products            Slim list of Published Product summaries and Pack sizes
+GET /api/public/catalogue           Filter, sort, and page the Published catalogue
+GET /api/public/productDetails/:slug Full Published Product, description, images, FAQs, and related products
+GET /api/public/projects            List Published Projects
+GET /api/public/projects/:slug      Read a Published Project, gallery and FAQs
+GET /api/public/albums              List Published Project and custom Albums
+GET /api/public/faqs/:place         List Published FAQs for a place
+GET /api/public/blog                List Published Blog Posts newest first
+GET /api/public/blog?category=<slug> Filter Published Blog Posts by category
+GET /api/public/blog/:slug          Read one Published Blog Post, its body and approved comments
+
+FAQ places: general, products, product:<productId>, project:<projectId>.
+
+Product reads use three endpoints. All prices are integer paise. A sale price
+replaces the regular price only after its start and before its end. A
+display-only product has no Pack sizes, so its price is null. Checkout, not
+these reads, decides whether a customer can place an order.
+
+GET /api/public/products
+  Published products only, in the staff order. Each item is
+  { id, name, slug, description, pricePaise, packSizes }.
+  description is a short summary, not the full description, HTML, FAQs, or gallery.
+  pricePaise is the lowest effective Pack price, or null when there are no Packs.
+  packSizes are { id, label, pricePaise, outOfStock }.
+
+GET /api/public/catalogue
+  Same published products as cards, 12 per page. Cards add brand, category,
+  kind, one image (or null), mrpPaise, discountPercent, available, and
+  rating: { average, count }. average is null and count is 0 when the product
+  has no approved reviews, so no rating is shown. rating=1 to rating=5 keeps
+  products whose approved average is at least that number. sort=rating orders
+  by that average. Both use the same approved reviews as the detail page.
+  The response is { products, total, page, pages, categories, brands }.
+  Filters, each sent once:
+    q            search text, at most 240 characters
+    category     exact category, at most 100 characters
+    brand        exact brand, at most 100 characters
+    available    1 available, 0 unavailable. Available means cash on delivery
+                 is offered and at least one Pack is not out of stock.
+                 Manual out-of-stock, tracked stock at zero without backorder,
+                 no Packs, and cash on delivery turned off are unavailable.
+    min, max     inclusive effective price in paise. min cannot exceed max.
+                 Products with no price are excluded when a bound is set.
+    sort         name, price-asc, or price-desc. Equal values stay in product
+                 ID order. Omit sort to keep the staff order.
+    page         1-based. A page past the end is rejected.
+    ids          up to 50 complete product IDs, comma-separated. The list is
+                 not shortened at 240 characters. Without sort, cards follow
+                 this order. Unknown, unpublished, and archived IDs are omitted.
+  Malformed filters return 400 invalid-input with error.fields.
+
+GET /api/public/productDetails/:slug
+  The published copy only. A draft, an archived product, or an unknown slug
+  returns 404 not-found, including when a published product has unpublished
+  edits. The body is { product }. product includes the plain description as
+  longDescription, sanitized descriptionHtml when set, images, Pack details
+  with effective prices, published FAQs, relatedProducts, and reviews.
+  relatedProducts are catalogue cards in the staff-selected order, skipping
+  anything unpublished, archived, or removed.
+  reviews is the first page of approved reviews. reviewSummary is
+  { average, count, distribution } from those same approved reviews. average
+  is null and count is 0 when none are approved. Optional reviewSort is
+  newest, rating, or helpful. Optional reviewPage is 1-based.
+  Unpublished and archived products are not in the catalogue or detail, so
+  their reviews are not public.
+
+Customer reviews, after a customer session:
+POST /api/customer/review-images     Multipart file and required alt text
+GET  /api/customer/products/:productId/review
+                                     That customer's own review of the
+                                     product in any status, as { review },
+                                     or { review: null }. 404 when the
+                                     product is not published.
+POST /api/customer/products/:productId/reviews
+                                     Submit a review. Saved as pending.
+                                     verifiedPurchase is set on the server
+                                     from a delivered order and ignores the
+                                     client. One review per customer per product.
+PUT  /api/customer/reviews/:id       Edit that customer's review. An approved
+                                     review returns to pending.
+POST /api/customer/reviews/:id/helpful
+                                     One helpful vote per signed-in customer.
+                                     Repeating the vote does not count twice.
+
+Staff moderation uses the Products permission. View can list; edit can
+approve, reject, or remove. Removal drops the review and its votes, so it
+leaves the public list and the rating aggregate.
+GET    /api/admin/products/reviews?status=pending|approved|rejected&page=1
+PUT    /api/admin/products/reviews/:id/status   { status: approved|rejected }
+DELETE /api/admin/products/reviews/:id
+
+WEBSITE PUBLIC URLS
+-------------------
+These are GET requests. No login is required.
+
+Blog list:          http://127.0.0.1:3200/api/public/blog
+Blog by category:   http://127.0.0.1:3200/api/public/blog?category=biogas
+Blog detail:        http://127.0.0.1:3200/api/public/blog/what-is-cbg
+General FAQs:       http://127.0.0.1:3200/api/public/faqs/general
+Products FAQs:      http://127.0.0.1:3200/api/public/faqs/products
+Gallery Albums:     http://127.0.0.1:3200/api/public/albums
+Projects list:      http://127.0.0.1:3200/api/public/projects
+Project detail:     http://127.0.0.1:3200/api/public/projects/meerut
+
+The Gallery URL returns both Project Albums and custom Albums.
+The Project detail URL includes that project's photos and FAQs.
+The Blog detail URL includes the article body and approved comments.
+
+PUBLIC API CURLS AND RESPONSES
+------------------------------
+Local base URL: http://127.0.0.1:3200
+
+Copy these against a running backend. GET needs no cookie and no Origin.
+POST must send Origin of an allowed website origin (http://127.0.0.1:3000 or
+http://localhost:3000 locally) and Content-Type: application/json.
+On Windows PowerShell use curl.exe.
+
+Prices are whole paise (50000 is Rs 500). Dates are ISO-8601 UTC.
+An image object is always { id, alt, width, height, sizes, createdAt }.
+sizes has small, medium, and large, each { url, width, height }.
+Missing images are null. Arrays can be empty.
+
+Live lists below are shortened where a full dump would hide the shape:
+two team members, two products, one photo per album, a few FAQ and blog
+blocks. Field names and nesting are complete. IDs and copy change as you
+publish.
+
+Errors use { "error": { "code", "message", "fields"? } }.
+
+GET /api/health
+---------------
+Database ready, or 503 { "ok": false } when PostgreSQL is down.
+
+curl.exe -s http://127.0.0.1:3200/api/health
+
+HTTP 200
+{
+  "ok": true,
+  "database": "ready"
+}
+
+GET /api/public/team-members
+----------------------------
+Published Team Members in staff order. image is null or an image object.
+Two of the published members shown.
+
+curl.exe -s http://127.0.0.1:3200/api/public/team-members
+
+HTTP 200
+{
+  "teamMembers": [
+    {
+      "id": "70d4de47-6501-4c7d-97a8-36a8cc1922e3",
+      "name": "Uttam Prakash Tiwari",
+      "role": "Founder & Managing Director",
+      "image": null
+    },
+    {
+      "id": "7b728b7f-59ff-42af-8487-927fb9ff181e",
+      "name": "Sundeep Pandey",
+      "role": "Chief Product Manager",
+      "image": {
+        "id": "eee92717-7086-4e60-878a-86f0026673d0",
+        "alt": "Portrait of Sundeep Pandey",
+        "width": 350,
+        "height": 362,
+        "sizes": {
+          "large": {
+            "url": "http://127.0.0.1:3200/uploads/images/eee92717-7086-4e60-878a-86f0026673d0/large.webp",
+            "width": 350,
+            "height": 362
+          },
+          "small": {
+            "url": "http://127.0.0.1:3200/uploads/images/eee92717-7086-4e60-878a-86f0026673d0/small.webp",
+            "width": 350,
+            "height": 362
+          },
+          "medium": {
+            "url": "http://127.0.0.1:3200/uploads/images/eee92717-7086-4e60-878a-86f0026673d0/medium.webp",
+            "width": 350,
+            "height": 362
+          }
+        },
+        "createdAt": "2026-12-08T09:33:51.296Z"
+      }
+    }
+  ]
+}
+
+GET /api/public/products
+------------------------
+Slim published list in staff order. description is a short summary, not HTML.
+pricePaise is the lowest pack price, or null when there are no packs (display-only).
+Two of the published products shown.
+
+curl.exe -s http://127.0.0.1:3200/api/public/products
+
+HTTP 200
+{
+  "products": [
+    {
+      "id": "0b84bbde-c99f-4998-abc5-2944a781c352",
+      "name": "Compressed biogas",
+      "slug": "cbg",
+      "description": "Compressed biogas is the fuel each plant makes. It starts as raw biogas from a closed digester. That mixture contains methane and other components. Upgrading removes the unwanted parts. Compression prepares the upgraded gas for use as fuel.",
+      "pricePaise": null,
+      "packSizes": []
+    },
+    {
+      "id": "9c85c023-0f7f-42f7-bc26-8da6f86b9bed",
+      "name": "Dry organic fertilizer",
+      "slug": "dry-fertilizer",
+      "description": "The dry product comes from the solid fraction of digestate. After separation, the solid follows its own processing route. The finished form will depend on that process and on testing. It sits alongside the gas and the liquid product.",
+      "pricePaise": 50000,
+      "packSizes": [
+        {
+          "id": "aa6f5838-1106-496e-ba79-df1c70c0d538",
+          "label": "25",
+          "pricePaise": 50000,
+          "outOfStock": false
+        }
+      ]
+    }
+  ]
+}
+
+GET /api/public/catalogue
+-------------------------
+Cards for the shop grid. Default 12 per page.
+kind is orderable or display-only. available is true only when cash on delivery
+is offered and at least one pack is in stock. rating.average is null when count is 0.
+brand, category, mrpPaise may be omitted when unset. image is null or an image object.
+Two of the published products shown. categories and brands are the distinct published values.
+
+curl.exe -s "http://127.0.0.1:3200/api/public/catalogue"
+
+HTTP 200
+{
+  "products": [
+    {
+      "id": "0b84bbde-c99f-4998-abc5-2944a781c352",
+      "slug": "cbg",
+      "name": "Compressed biogas",
+      "kind": "display-only",
+      "description": "Compressed biogas is the fuel each plant makes. It starts as raw biogas from a closed digester. That mixture contains methane and other components. Upgrading removes the unwanted parts. Compression prepares the upgraded gas for use as fuel.",
+      "pricePaise": null,
+      "available": false,
+      "packSizes": [],
+      "rating": {
+        "average": null,
+        "count": 0
+      },
+      "image": {
+        "id": "a8e3e513-a7a1-414e-aaf9-cb886f24f17a",
+        "alt": "Green steel gas cylinders holding compressed biogas as fuel.",
+        "width": 1152,
+        "height": 864,
+        "sizes": {
+          "large": {
+            "url": "http://127.0.0.1:3200/uploads/images/a8e3e513-a7a1-414e-aaf9-cb886f24f17a/large.webp",
+            "width": 1152,
+            "height": 864
+          },
+          "small": {
+            "url": "http://127.0.0.1:3200/uploads/images/a8e3e513-a7a1-414e-aaf9-cb886f24f17a/small.webp",
+            "width": 480,
+            "height": 360
+          },
+          "medium": {
+            "url": "http://127.0.0.1:3200/uploads/images/a8e3e513-a7a1-414e-aaf9-cb886f24f17a/medium.webp",
+            "width": 1024,
+            "height": 768
+          }
+        },
+        "createdAt": "2026-12-08T09:33:51.619Z"
+      }
+    },
+    {
+      "id": "9c85c023-0f7f-42f7-bc26-8da6f86b9bed",
+      "slug": "dry-fertilizer",
+      "name": "Dry organic fertilizer",
+      "kind": "orderable",
+      "description": "The dry product comes from the solid fraction of digestate. After separation, the solid follows its own processing route. The finished form will depend on that process and on testing. It sits alongside the gas and the liquid product.",
+      "pricePaise": 50000,
+      "discountPercent": 0,
+      "available": true,
+      "packSizes": [
+        {
+          "id": "aa6f5838-1106-496e-ba79-df1c70c0d538",
+          "label": "25",
+          "pricePaise": 50000,
+          "outOfStock": false
+        }
+      ],
+      "rating": {
+        "average": null,
+        "count": 0
+      },
+      "image": {
+        "id": "d77dca13-34fd-4d78-bb68-8ac917bfb9c8",
+        "alt": "A pile of dark crumbly dry organic fertilizer.",
+        "width": 1152,
+        "height": 864,
+        "sizes": {
+          "large": {
+            "url": "http://127.0.0.1:3200/uploads/images/d77dca13-34fd-4d78-bb68-8ac917bfb9c8/large.webp",
+            "width": 1152,
+            "height": 864
+          },
+          "small": {
+            "url": "http://127.0.0.1:3200/uploads/images/d77dca13-34fd-4d78-bb68-8ac917bfb9c8/small.webp",
+            "width": 480,
+            "height": 360
+          },
+          "medium": {
+            "url": "http://127.0.0.1:3200/uploads/images/d77dca13-34fd-4d78-bb68-8ac917bfb9c8/medium.webp",
+            "width": 1024,
+            "height": 768
+          }
+        },
+        "createdAt": "2026-12-08T09:33:51.918Z"
+      }
+    }
+  ],
+  "total": 7,
+  "page": 1,
+  "pages": 1,
+  "categories": [
+    "Compost",
+    "Fuel",
+    "Growing media",
+    "Soil amendment"
+  ],
+  "brands": [
+    "Shobhit Green Energy"
+  ]
+}
+
+GET /api/public/catalogue (filters)
+-----------------------------------
+Send each filter once. Omit any you do not need.
+q at most 240 characters. category and brand exact match, at most 100.
+available=1 in stock with COD, available=0 otherwise.
+min and max are inclusive paise. sort=name|price-asc|price-desc|rating.
+rating=1 to 5 keeps products whose approved average is at least that number.
+ids=uuid,uuid up to 50 complete product IDs. Without sort, cards follow that order.
+Example below used category and sort only.
+
+curl.exe -s "http://127.0.0.1:3200/api/public/catalogue?q=neem&category=Soil%20amendment&brand=Shobhit%20Green%20Energy&available=1&min=10000&max=50000&sort=price-asc&rating=1&page=1"
+
+HTTP 200
+{
+  "products": [
+    {
+      "id": "0ef5e658-7977-4c43-905d-7f03d5a10c1f",
+      "slug": "neem-cake",
+      "name": "Neem cake",
+      "brand": "Shobhit Green Energy",
+      "category": "Soil amendment",
+      "kind": "orderable",
+      "description": "Cold-pressed neem cake for nursery beds, vegetable plots, and orchard trees.",
+      "pricePaise": 18000,
+      "discountPercent": 0,
+      "available": true,
+      "packSizes": [
+        {
+          "id": "44d601b6-01f2-402c-9445-40f4ec20ee76",
+          "label": "5 kg bag",
+          "pricePaise": 18000,
+          "outOfStock": false
+        }
+      ],
+      "rating": {
+        "average": null,
+        "count": 0
+      },
+      "image": null
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "pages": 1,
+  "categories": [
+    "Compost",
+    "Fuel",
+    "Growing media",
+    "Soil amendment"
+  ],
+  "brands": [
+    "Shobhit Green Energy"
+  ]
+}
+
+GET /api/public/catalogue (invalid page)
+----------------------------------------
+curl.exe -s "http://127.0.0.1:3200/api/public/catalogue?page=99"
+
+HTTP 400
+{
+  "error": {
+    "code": "invalid-input",
+    "message": "Check the catalogue filters.",
+    "fields": {
+      "page": "Choose a page that exists."
+    }
+  }
+}
+
+GET /api/public/productDetails/:slug (display-only)
+---------------------------------------------------
+Published copy only. Draft, archived, or unknown slug is 404.
+longDescription is the plain description. descriptionHtml appears when set.
+faqs are published FAQs for product:<productId>.
+relatedProducts are catalogue cards. reviews is the first page of approved reviews.
+Optional: ?reviewSort=newest|rating|helpful and ?reviewPage=1
+
+curl.exe -s http://127.0.0.1:3200/api/public/productDetails/cbg
+
+HTTP 200
+{
+  "product": {
+    "id": "0b84bbde-c99f-4998-abc5-2944a781c352",
+    "kind": "display-only",
+    "name": "Compressed biogas",
+    "slug": "cbg",
+    "benefits": [],
+    "learnMore": {
+      "href": "/learn/ev-and-cbg",
+      "label": "How this fuel compares with an electric vehicle"
+    },
+    "packSizes": [],
+    "description": "Compressed biogas is the fuel each plant makes. It starts as raw biogas from a closed digester. That mixture contains methane and other components. Upgrading removes the unwanted parts. Compression prepares the upgraded gas for use as fuel.\n\nThis fuel is supplied only to pump stations. It is not offered for purchase on this site.",
+    "quotationLink": false,
+    "images": [
+      {
+        "id": "a8e3e513-a7a1-414e-aaf9-cb886f24f17a",
+        "alt": "Green steel gas cylinders holding compressed biogas as fuel.",
+        "width": 1152,
+        "height": 864,
+        "sizes": {
+          "large": {
+            "url": "http://127.0.0.1:3200/uploads/images/a8e3e513-a7a1-414e-aaf9-cb886f24f17a/large.webp",
+            "width": 1152,
+            "height": 864
+          },
+          "small": {
+            "url": "http://127.0.0.1:3200/uploads/images/a8e3e513-a7a1-414e-aaf9-cb886f24f17a/small.webp",
+            "width": 480,
+            "height": 360
+          },
+          "medium": {
+            "url": "http://127.0.0.1:3200/uploads/images/a8e3e513-a7a1-414e-aaf9-cb886f24f17a/medium.webp",
+            "width": 1024,
+            "height": 768
+          }
+        },
+        "createdAt": "2026-12-08T09:33:51.619Z"
+      }
+    ],
+    "pricePaise": null,
+    "longDescription": "Compressed biogas is the fuel each plant makes. It starts as raw biogas from a closed digester. That mixture contains methane and other components. Upgrading removes the unwanted parts. Compression prepares the upgraded gas for use as fuel.\n\nThis fuel is supplied only to pump stations. It is not offered for purchase on this site.",
+    "faqs": [],
+    "relatedProducts": [],
+    "reviews": [],
+    "reviewSummary": {
+      "average": null,
+      "count": 0,
+      "distribution": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 0,
+        "5": 0
+      }
+    }
+  }
+}
+
+GET /api/public/productDetails/:slug (orderable)
+------------------------------------------------
+Pack pricePaise is the effective price (sale when the sale window is open).
+discountPercent is from MRP when MRP is set.
+
+curl.exe -s http://127.0.0.1:3200/api/public/productDetails/dry-fertilizer
+
+HTTP 200
+{
+  "product": {
+    "id": "9c85c023-0f7f-42f7-bc26-8da6f86b9bed",
+    "kind": "orderable",
+    "name": "Dry organic fertilizer",
+    "slug": "dry-fertilizer",
+    "tags": [
+      "test",
+      "wight"
+    ],
+    "benefits": [],
+    "learnMore": {
+      "href": "/learn/slurry-myth-and-fact",
+      "label": "Myths and facts about slurry fertilizer"
+    },
+    "packSizes": [
+      {
+        "id": "aa6f5838-1106-496e-ba79-df1c70c0d538",
+        "label": "25",
+        "outOfStock": false,
+        "pricePaise": 50000,
+        "discountPercent": 0
+      }
+    ],
+    "description": "The dry product comes from the solid fraction of digestate. After separation, the solid follows its own processing route. The finished form will depend on that process and on testing. It sits alongside the gas and the liquid product.\n\nIf you farm, distribute agricultural inputs, or buy fertilizer in bulk, order the dry form and tell us the crop or market, the quantity, and where it should be delivered. Nutrient content and application rates will follow once the finished specification is tested.",
+    "codAvailable": true,
+    "quotationLink": false,
+    "specifications": [],
+    "relatedProductIds": [
+      "0b84bbde-c99f-4998-abc5-2944a781c352"
+    ],
+    "seo": {
+      "title": "",
+      "imageId": null,
+      "description": "",
+      "image": null
+    },
+    "images": [
+      {
+        "id": "d77dca13-34fd-4d78-bb68-8ac917bfb9c8",
+        "alt": "A pile of dark crumbly dry organic fertilizer.",
+        "width": 1152,
+        "height": 864,
+        "sizes": {
+          "large": {
+            "url": "http://127.0.0.1:3200/uploads/images/d77dca13-34fd-4d78-bb68-8ac917bfb9c8/large.webp",
+            "width": 1152,
+            "height": 864
+          },
+          "small": {
+            "url": "http://127.0.0.1:3200/uploads/images/d77dca13-34fd-4d78-bb68-8ac917bfb9c8/small.webp",
+            "width": 480,
+            "height": 360
+          },
+          "medium": {
+            "url": "http://127.0.0.1:3200/uploads/images/d77dca13-34fd-4d78-bb68-8ac917bfb9c8/medium.webp",
+            "width": 1024,
+            "height": 768
+          }
+        },
+        "createdAt": "2026-12-08T09:33:51.918Z"
+      }
+    ],
+    "pricePaise": 50000,
+    "longDescription": "The dry product comes from the solid fraction of digestate. After separation, the solid follows its own processing route. The finished form will depend on that process and on testing. It sits alongside the gas and the liquid product.\n\nIf you farm, distribute agricultural inputs, or buy fertilizer in bulk, order the dry form and tell us the crop or market, the quantity, and where it should be delivered. Nutrient content and application rates will follow once the finished specification is tested.",
+    "faqs": [],
+    "relatedProducts": [
+      {
+        "id": "0b84bbde-c99f-4998-abc5-2944a781c352",
+        "slug": "cbg",
+        "name": "Compressed biogas",
+        "kind": "display-only",
+        "description": "Compressed biogas is the fuel each plant makes. It starts as raw biogas from a closed digester. That mixture contains methane and other components. Upgrading removes the unwanted parts. Compression prepares the upgraded gas for use as fuel.",
+        "pricePaise": null,
+        "available": false,
+        "packSizes": [],
+        "rating": {
+          "average": null,
+          "count": 0
+        },
+        "image": {
+          "id": "a8e3e513-a7a1-414e-aaf9-cb886f24f17a",
+          "alt": "Green steel gas cylinders holding compressed biogas as fuel.",
+          "width": 1152,
+          "height": 864,
+          "sizes": {
+            "large": {
+              "url": "http://127.0.0.1:3200/uploads/images/a8e3e513-a7a1-414e-aaf9-cb886f24f17a/large.webp",
+              "width": 1152,
+              "height": 864
+            },
+            "small": {
+              "url": "http://127.0.0.1:3200/uploads/images/a8e3e513-a7a1-414e-aaf9-cb886f24f17a/small.webp",
+              "width": 480,
+              "height": 360
+            },
+            "medium": {
+              "url": "http://127.0.0.1:3200/uploads/images/a8e3e513-a7a1-414e-aaf9-cb886f24f17a/medium.webp",
+              "width": 1024,
+              "height": 768
+            }
+          },
+          "createdAt": "2026-12-08T09:33:51.619Z"
+        }
+      }
+    ],
+    "reviews": [],
+    "reviewSummary": {
+      "average": null,
+      "count": 0,
+      "distribution": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 0,
+        "5": 0
+      }
+    }
+  }
+}
+
+GET /api/public/productDetails/:slug (not found)
+------------------------------------------------
+Use the published slug (dry-fertilizer), not the product name.
+
+curl.exe -s http://127.0.0.1:3200/api/public/productDetails/dry-organic-fertilizer
+
+HTTP 404
+{
+  "error": {
+    "code": "not-found",
+    "message": "There is no such Product."
+  }
+}
+
+When approved reviews exist, reviews looks like:
+
+[
+  {
+    "id": "<uuid>",
+    "rating": 5,
+    "title": "Arrived in good condition",
+    "comment": "Used on nursery beds.",
+    "images": [{ "id": "<uuid>", "alt": "...", "width": 800, "height": 600, "sizes": {}, "createdAt": "..." }],
+    "verifiedPurchase": true,
+    "helpfulCount": 2,
+    "createdAt": "2026-12-01T10:00:00.000Z"
+  }
+]
+
+reviewSummary is { "average": 4.5, "count": 2, "distribution": { "1": 0, "2": 0, "3": 0, "4": 1, "5": 1 } }.
+average is a one-decimal number, or null when count is 0.
+
+GET /api/public/projects
+------------------------
+Published projects. coverImage is an image object or omitted/null if unset.
+
+curl.exe -s http://127.0.0.1:3200/api/public/projects
+
+HTTP 200
+{
+  "projects": [
+    {
+      "id": "b0a70453-5b44-43ef-bfd9-289effc19408",
+      "title": "Meerut",
+      "slug": "meerut",
+      "status": "Feeding in progress",
+      "region": "Uttar Pradesh",
+      "location": "Khasra No. 1, Village Rajpur Momin, Sardhana, Meerut district, Uttar Pradesh.",
+      "summary": "Turns organic feedstock into compressed biogas, dry organic fertilizer and liquid organic fertilizer.",
+      "coverImage": {
+        "id": "89d68596-489c-435d-97e8-2f43b737875d",
+        "alt": "Aerial view of circular tanks and green-roofed sheds at the Meerut plant under construction",
+        "width": 800,
+        "height": 450,
+        "sizes": {
+          "large": {
+            "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/large.webp",
+            "width": 800,
+            "height": 450
+          },
+          "small": {
+            "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/small.webp",
+            "width": 480,
+            "height": 270
+          },
+          "medium": {
+            "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/medium.webp",
+            "width": 800,
+            "height": 450
+          }
+        },
+        "createdAt": "2026-12-08T09:59:32.147Z"
+      }
+    }
+  ]
+}
+
+GET /api/public/projects/:slug
+------------------------------
+Full published project plus FAQs for project:<projectId>.
+steps, keyFigures, figureTables, detailImages, and faqs shortened here.
+Unknown slug: 404 { "error": { "code": "not-found", "message": "There is no such Project." } }
+
+curl.exe -s http://127.0.0.1:3200/api/public/projects/meerut
+
+HTTP 200
+{
+  "project": {
+    "id": "b0a70453-5b44-43ef-bfd9-289effc19408",
+    "slug": "meerut",
+    "intro": "The Meerut plant is at Khasra No. 1, Village Rajpur Momin, Sardhana, in Meerut district, Uttar Pradesh. It is now in its feeding process: organic feedstock is being fed into the digesters. The material goes through dige…",
+    "steps": [
+      {
+        "text": "Organic feedstock is prepared so the incoming mix can be handled and fed into the plant.",
+        "title": "Receiving and preparation",
+        "noteText": "The plant takes in 225 tonnes of organic feedstock a day: press mud, poultry waste, fruit and vegetable waste, and cow dung.",
+        "noteTitle": "Daily intake"
+      }
+    ],
+    "title": "Meerut",
+    "region": "Uttar Pradesh",
+    "status": "Feeding in progress",
+    "summary": "Turns organic feedstock into compressed biogas, dry organic fertilizer and liquid organic fertilizer.",
+    "location": "Khasra No. 1, Village Rajpur Momin, Sardhana, Meerut district, Uttar Pradesh.",
+    "keyFigures": [
+      {
+        "unit": "kg/day",
+        "label": "Compressed biogas",
+        "value": 10000,
+        "decimals": 0
+      }
+    ],
+    "galleryText": "Photographs taken at the Meerut site while the plant was being built: aerial views of the tanks and sheds, the digester platform, reinforcement for the solid-l…",
+    "figureTables": [
+      {
+        "rows": [
+          {
+            "unit": "tonnes/day",
+            "label": "Press mud",
+            "value": 150,
+            "decimals": 0
+          },
+          {
+            "unit": "tonnes/day",
+            "label": "Poultry waste",
+            "value": 45,
+            "decimals": 0
+          }
+        ],
+        "text": "The plant takes in four organic materials. They arrive with different moisture and physical characteristics, so each is prepared before digestion.",
+        "title": "What the plant takes in",
+        "total": {
+          "unit": "tonnes/day",
+          "label": "Total feedstock",
+          "value": 225,
+          "decimals": 0
+        }
+      }
+    ],
+    "galleryTitle": "Construction photographs",
+    "keyFiguresTitle": "Daily capacity",
+    "seo": {
+      "title": "Meerut project",
+      "imageId": null,
+      "description": "Turns organic feedstock into compressed biogas, dry organic fertilizer and liquid organic fertilizer.",
+      "image": null
+    },
+    "heroImage": {
+      "id": "89d68596-489c-435d-97e8-2f43b737875d",
+      "alt": "Aerial view of circular tanks and green-roofed sheds at the Meerut plant under construction",
+      "width": 800,
+      "height": 450,
+      "sizes": {
+        "large": {
+          "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/large.webp",
+          "width": 800,
+          "height": 450
+        },
+        "small": {
+          "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/small.webp",
+          "width": 480,
+          "height": 270
+        },
+        "medium": {
+          "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/medium.webp",
+          "width": 800,
+          "height": 450
+        }
+      },
+      "createdAt": "2026-12-08T09:59:32.147Z"
+    },
+    "coverImage": {
+      "id": "89d68596-489c-435d-97e8-2f43b737875d",
+      "alt": "Aerial view of circular tanks and green-roofed sheds at the Meerut plant under construction",
+      "width": 800,
+      "height": 450,
+      "sizes": {
+        "large": {
+          "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/large.webp",
+          "width": 800,
+          "height": 450
+        },
+        "small": {
+          "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/small.webp",
+          "width": 480,
+          "height": 270
+        },
+        "medium": {
+          "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/medium.webp",
+          "width": 800,
+          "height": 450
+        }
+      },
+      "createdAt": "2026-12-08T09:59:32.147Z"
+    },
+    "detailImages": [
+      {
+        "image": {
+          "id": "89d68596-489c-435d-97e8-2f43b737875d",
+          "alt": "Aerial view of circular tanks and green-roofed sheds at the Meerut plant under construction",
+          "width": 800,
+          "height": 450,
+          "sizes": {
+            "large": {
+              "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/large.webp",
+              "width": 800,
+              "height": 450
+            },
+            "small": {
+              "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/small.webp",
+              "width": 480,
+              "height": 270
+            },
+            "medium": {
+              "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/medium.webp",
+              "width": 800,
+              "height": 450
+            }
+          },
+          "createdAt": "2026-12-08T09:59:32.147Z"
+        },
+        "caption": "Aerial view of the tanks and sheds"
+      }
+    ],
+    "faqs": [
+      {
+        "id": "780ceff6-5ac8-4e6d-aff3-e78d3b4beb8b",
+        "answer": "The site is at Khasra No. 1, Village Rajpur Momin, Sardhana, Meerut district, Uttar Pradesh.",
+        "question": "Where is the project?"
+      },
+      {
+        "id": "09cebcbe-b380-4bd2-98a4-980a4b379dc6",
+        "answer": "The Meerut plant is in its feeding process: organic feedstock is being fed into the digesters. The figures on this page are daily capacities.",
+        "question": "What stage is the plant at?"
+      }
+    ]
+  }
+}
+
+GET /api/public/albums
+----------------------
+Project albums first (kind=project, with projectSlug), then custom albums.
+photos is { image, caption }. One photo per album shown.
+
+curl.exe -s http://127.0.0.1:3200/api/public/albums
+
+HTTP 200
+{
+  "albums": [
+    {
+      "id": "b0a70453-5b44-43ef-bfd9-289effc19408",
+      "kind": "project",
+      "projectSlug": "meerut",
+      "title": "Meerut",
+      "photos": [
+        {
+          "image": {
+            "id": "89d68596-489c-435d-97e8-2f43b737875d",
+            "alt": "Aerial view of circular tanks and green-roofed sheds at the Meerut plant under construction",
+            "width": 800,
+            "height": 450,
+            "sizes": {
+              "large": {
+                "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/large.webp",
+                "width": 800,
+                "height": 450
+              },
+              "small": {
+                "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/small.webp",
+                "width": 480,
+                "height": 270
+              },
+              "medium": {
+                "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/medium.webp",
+                "width": 800,
+                "height": 450
+              }
+            },
+            "createdAt": "2026-12-08T09:59:32.147Z"
+          },
+          "caption": "Aerial view of the tanks and sheds"
+        }
+      ]
+    },
+    {
+      "id": "cdc4090a-92f2-4016-80b3-999891b2c93e",
+      "kind": "custom",
+      "title": "Construction photographs",
+      "photos": [
+        {
+          "image": {
+            "id": "89d68596-489c-435d-97e8-2f43b737875d",
+            "alt": "Aerial view of circular tanks and green-roofed sheds at the Meerut plant under construction",
+            "width": 800,
+            "height": 450,
+            "sizes": {
+              "large": {
+                "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/large.webp",
+                "width": 800,
+                "height": 450
+              },
+              "small": {
+                "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/small.webp",
+                "width": 480,
+                "height": 270
+              },
+              "medium": {
+                "url": "http://127.0.0.1:3200/uploads/images/89d68596-489c-435d-97e8-2f43b737875d/medium.webp",
+                "width": 800,
+                "height": 450
+              }
+            },
+            "createdAt": "2026-12-08T09:59:32.147Z"
+          },
+          "caption": "Aerial view of the tanks and sheds"
+        }
+      ]
+    }
+  ]
+}
+
+GET /api/public/faqs/:place (empty)
+-----------------------------------
+Places: general, products, product:<productId>, project:<projectId>.
+An empty list is still 200.
+
+curl.exe -s http://127.0.0.1:3200/api/public/faqs/general
+
+HTTP 200
+{
+  "faqs": []
+}
+
+GET /api/public/faqs/:place
+---------------------------
+Two of the published product FAQs shown.
+
+curl.exe -s http://127.0.0.1:3200/api/public/faqs/products
+
+HTTP 200
+{
+  "faqs": [
+    {
+      "id": "72aeaee1-d679-4407-b4ba-f0039155ee5f",
+      "answer": "Raw biogas is the mixture produced during digestion. CBG is that gas after it has been upgraded and compressed.",
+      "question": "What is the difference between raw biogas and CBG?"
+    },
+    {
+      "id": "68c7e669-5c68-4142-aea1-0b30b1e699b3",
+      "answer": "thi sis the",
+      "question": "test"
+    }
+  ]
+}
+
+GET /api/public/faqs/:place (not found)
+---------------------------------------
+curl.exe -s http://127.0.0.1:3200/api/public/faqs/nope
+
+HTTP 404
+{
+  "error": {
+    "code": "not-found",
+    "message": "There is no such FAQ place."
+  }
+}
+
+GET /api/public/blog
+--------------------
+Newest publishDate first. categories are those used by published posts.
+List items have no body and no comments. One published post shown.
+
+curl.exe -s http://127.0.0.1:3200/api/public/blog
+
+HTTP 200
+{
+  "posts": [
+    {
+      "id": "7b7f3988-3395-48f8-bdf0-43f8978e8ae7",
+      "slug": "ev-and-cbg",
+      "tags": [],
+      "title": "How electric vehicles and CBG compare",
+      "author": "Shobhit Green Energy",
+      "excerpt": "How battery-electric vehicles and CBG vehicles differ, and where compressed biogas fits as a transport fuel in India.",
+      "publishDate": "2026-12-03",
+      "category": {
+        "id": "9db9080f-1ac1-4315-9343-641286ba3824",
+        "name": "Biogas",
+        "slug": "biogas"
+      },
+      "coverImage": {
+        "id": "1eda0a2d-8c71-48bd-8ddb-5ba0aa434562",
+        "alt": "Comparison of electric vehicles with compressed biogas vehicles across energy source, refuelling, vehicle type and wider uses.",
+        "width": 1003,
+        "height": 659,
+        "sizes": {
+          "large": {
+            "url": "http://127.0.0.1:3200/uploads/images/1eda0a2d-8c71-48bd-8ddb-5ba0aa434562/large.webp",
+            "width": 1003,
+            "height": 659
+          },
+          "small": {
+            "url": "http://127.0.0.1:3200/uploads/images/1eda0a2d-8c71-48bd-8ddb-5ba0aa434562/small.webp",
+            "width": 480,
+            "height": 315
+          },
+          "medium": {
+            "url": "http://127.0.0.1:3200/uploads/images/1eda0a2d-8c71-48bd-8ddb-5ba0aa434562/medium.webp",
+            "width": 1003,
+            "height": 659
+          }
+        },
+        "createdAt": "2026-12-09T11:15:18.861Z"
+      },
+      "seo": {
+        "title": "How electric vehicles and CBG compare",
+        "imageId": null,
+        "description": "How battery-electric vehicles and CBG vehicles differ, and where compressed biogas fits as a transport fuel in India.",
+        "image": null
+      }
+    }
+  ],
+  "categories": [
+    {
+      "id": "9db9080f-1ac1-4315-9343-641286ba3824",
+      "name": "Biogas",
+      "slug": "biogas"
+    },
+    {
+      "id": "e02ad164-4cfe-4fd3-9451-8934b77b5003",
+      "name": "Fertilizer",
+      "slug": "fertilizer"
+    },
+    {
+      "id": "300fd406-19f4-4766-a593-f077030fc646",
+      "name": "Industry",
+      "slug": "industry"
+    }
+  ]
+}
+
+GET /api/public/blog?category=
+------------------------------
+category must be a published category slug. Bad slug: 400 invalid-input.
+One biogas post shown.
+
+curl.exe -s "http://127.0.0.1:3200/api/public/blog?category=biogas"
+
+HTTP 200
+{
+  "posts": [
+    {
+      "id": "7b7f3988-3395-48f8-bdf0-43f8978e8ae7",
+      "slug": "ev-and-cbg",
+      "tags": [],
+      "title": "How electric vehicles and CBG compare",
+      "author": "Shobhit Green Energy",
+      "excerpt": "How battery-electric vehicles and CBG vehicles differ, and where compressed biogas fits as a transport fuel in India.",
+      "publishDate": "2026-12-03",
+      "category": {
+        "id": "9db9080f-1ac1-4315-9343-641286ba3824",
+        "name": "Biogas",
+        "slug": "biogas"
+      },
+      "coverImage": {
+        "id": "1eda0a2d-8c71-48bd-8ddb-5ba0aa434562",
+        "alt": "Comparison of electric vehicles with compressed biogas vehicles across energy source, refuelling, vehicle type and wider uses.",
+        "width": 1003,
+        "height": 659,
+        "sizes": {
+          "large": {
+            "url": "http://127.0.0.1:3200/uploads/images/1eda0a2d-8c71-48bd-8ddb-5ba0aa434562/large.webp",
+            "width": 1003,
+            "height": 659
+          },
+          "small": {
+            "url": "http://127.0.0.1:3200/uploads/images/1eda0a2d-8c71-48bd-8ddb-5ba0aa434562/small.webp",
+            "width": 480,
+            "height": 315
+          },
+          "medium": {
+            "url": "http://127.0.0.1:3200/uploads/images/1eda0a2d-8c71-48bd-8ddb-5ba0aa434562/medium.webp",
+            "width": 1003,
+            "height": 659
+          }
+        },
+        "createdAt": "2026-12-09T11:15:18.861Z"
+      },
+      "seo": {
+        "title": "How electric vehicles and CBG compare",
+        "imageId": null,
+        "description": "How battery-electric vehicles and CBG vehicles differ, and where compressed biogas fits as a transport fuel in India.",
+        "image": null
+      }
+    }
+  ],
+  "categories": [
+    {
+      "id": "9db9080f-1ac1-4315-9343-641286ba3824",
+      "name": "Biogas",
+      "slug": "biogas"
+    },
+    {
+      "id": "e02ad164-4cfe-4fd3-9451-8934b77b5003",
+      "name": "Fertilizer",
+      "slug": "fertilizer"
+    },
+    {
+      "id": "300fd406-19f4-4766-a593-f077030fc646",
+      "name": "Industry",
+      "slug": "industry"
+    }
+  ]
+}
+
+GET /api/public/blog/:slug
+--------------------------
+Includes body blocks and approved comments (empty array when none are approved).
+body types: paragraph, heading, image, table, links. One of each shown.
+Unknown slug: 404 { "error": { "code": "not-found", "message": "There is no such Blog Post." } }
+
+curl.exe -s http://127.0.0.1:3200/api/public/blog/ev-and-cbg
+
+HTTP 200
+{
+  "post": {
+    "id": "7b7f3988-3395-48f8-bdf0-43f8978e8ae7",
+    "slug": "ev-and-cbg",
+    "tags": [],
+    "title": "How electric vehicles and CBG compare",
+    "author": "Shobhit Green Energy",
+    "excerpt": "How battery-electric vehicles and CBG vehicles differ, and where compressed biogas fits as a transport fuel in India.",
+    "publishDate": "2026-12-03",
+    "category": {
+      "id": "9db9080f-1ac1-4315-9343-641286ba3824",
+      "name": "Biogas",
+      "slug": "biogas"
+    },
+    "coverImage": {
+      "id": "1eda0a2d-8c71-48bd-8ddb-5ba0aa434562",
+      "alt": "Comparison of electric vehicles with compressed biogas vehicles across energy source, refuelling, vehicle type and wider uses.",
+      "width": 1003,
+      "height": 659,
+      "sizes": {
+        "large": {
+          "url": "http://127.0.0.1:3200/uploads/images/1eda0a2d-8c71-48bd-8ddb-5ba0aa434562/large.webp",
+          "width": 1003,
+          "height": 659
+        },
+        "small": {
+          "url": "http://127.0.0.1:3200/uploads/images/1eda0a2d-8c71-48bd-8ddb-5ba0aa434562/small.webp",
+          "width": 480,
+          "height": 315
+        },
+        "medium": {
+          "url": "http://127.0.0.1:3200/uploads/images/1eda0a2d-8c71-48bd-8ddb-5ba0aa434562/medium.webp",
+          "width": 1003,
+          "height": 659
+        }
+      },
+      "createdAt": "2026-12-09T11:15:18.861Z"
+    },
+    "seo": {
+      "title": "How electric vehicles and CBG compare",
+      "imageId": null,
+      "description": "How battery-electric vehicles and CBG vehicles differ, and where compressed biogas fits as a transport fuel in India.",
+      "image": null
+    },
+    "body": [
+      {
+        "text": "A battery vehicle and a compressed-biogas vehicle do different jobs. One stores electricity. The other runs on a methane-rich fuel made from organic waste, and the plant that makes that fuel also leaves material for fertilizer.",
+        "type": "paragraph"
+      },
+      {
+        "text": "Battery vehicles",
+        "type": "heading"
+      },
+      {
+        "type": "image",
+        "caption": "Side-by-side view of battery vehicles and compressed-biogas vehicles.",
+        "imageId": "1eda0a2d-8c71-48bd-8ddb-5ba0aa434562",
+        "image": {
+          "id": "1eda0a2d-8c71-48bd-8ddb-5ba0aa434562",
+          "alt": "Comparison of electric vehicles with compressed biogas vehicles across energy source, refuelling, vehicle type and wider uses.",
+          "width": 1003,
+          "height": 659,
+          "sizes": {
+            "large": {
+              "url": "http://127.0.0.1:3200/uploads/images/1eda0a2d-8c71-48bd-8ddb-5ba0aa434562/large.webp",
+              "width": 1003,
+              "height": 659
+            },
+            "small": {
+              "url": "http://127.0.0.1:3200/uploads/images/1eda0a2d-8c71-48bd-8ddb-5ba0aa434562/small.webp",
+              "width": 480,
+              "height": 315
+            },
+            "medium": {
+              "url": "http://127.0.0.1:3200/uploads/images/1eda0a2d-8c71-48bd-8ddb-5ba0aa434562/medium.webp",
+              "width": 1003,
+              "height": 659
+            }
+          },
+          "createdAt": "2026-12-09T11:15:18.861Z"
+        }
+      },
+      {
+        "rows": [
+          [
+            "Stored energy",
+            "A battery",
+            "Organic waste, turned into fuel"
+          ],
+          [
+            "Time to refill",
+            "Charging, often 20–60 minutes",
+            "Fast refuelling, often 3–5 minutes"
+          ],
+          [
+            "Typical vehicles",
+            "Passenger cars and two-wheelers",
+            "Trucks, buses and other commercial vehicles"
+          ],
+          [
+            "Kind of trip",
+            "Urban mobility",
+            "Rural and long-distance transport"
+          ],
+          [
+            "What it uses",
+            "Electricity",
+            "Renewable fuel: compressed biogas"
+          ]
+        ],
+        "type": "table",
+        "caption": "",
+        "columns": [
+          "",
+          "Electric vehicles",
+          "Compressed biogas vehicles"
+        ]
+      },
+      {
+        "type": "links",
+        "links": [
+          {
+            "href": "https://www.iocl.com/Download/Frequently_Asked_Questions_on_CBG.PDF",
+            "label": "Indian Oil Corporation, compendium of frequently asked questions on CBG and SATAT"
+          },
+          {
+            "href": "https://mopng.gov.in/en/pdc/investible-projects/alternate-fuels/sustainable-alternative-towards-affordable-transportation",
+            "label": "Ministry of Petroleum and Natural Gas, Sustainable Alternative Towards Affordable Transportation"
+          },
+          {
+            "href": "https://www.pngrb.gov.in/pdf/CBG/20250826_CBG.pdf",
+            "label": "Petroleum and Natural Gas Regulatory Board, “Compressed Biogas Integration in India’s Gas Economy”, 26 August 2025"
+          },
+          {
+            "href": "https://www.bglgas.com/cng-faqs/",
+            "label": "Bhagyanagar Gas, CNG frequently asked questions, filling time"
+          }
+        ]
+      }
+    ],
+    "comments": []
+  }
+}
+
+GET /api/public/seo/:key
+------------------------
+Fixed keys: defaults, home, about, products, projects, gallery, learn, contact, faq.
+Blank fields fall back to published site defaults. image is an image object or null.
+
+curl.exe -s http://127.0.0.1:3200/api/public/seo/home
+
+HTTP 200
+{
+  "seo": {
+    "title": "Compressed biogas and organic fertilizer plants",
+    "description": "Shobhit Green Energy develops compressed biogas and organic fertilizer plants across India. Embellishing India's Clean Energy Mission.",
+    "image": null
+  }
+}
+
+GET /api/public/seo/:area/:slug
+-------------------------------
+Areas: products, projects, learn. Unpublished or unknown: 404.
+
+curl.exe -s http://127.0.0.1:3200/api/public/seo/products/cbg
+
+HTTP 200
+{
+  "seo": {
+    "title": "Shobhit Green Energy",
+    "description": "Shobhit Green Energy develops compressed biogas and organic fertilizer plants across India. Embellishing India's Clean Energy Mission.",
+    "image": null
+  }
+}
+
+GET /api/public/sitemap
+-----------------------
+Website paths to render as XML. Fetch this fresh; do not cache it as the sitemap file.
+
+curl.exe -s http://127.0.0.1:3200/api/public/sitemap
+
+HTTP 200
+{
+  "paths": [
+    "/",
+    "/about",
+    "/products",
+    "/projects",
+    "/gallery",
+    "/learn",
+    "/contact",
+    "/faq",
+    "/products/biomass-fuel-pellets",
+    "/products/cbg",
+    "/products/cocopeat-block",
+    "/products/dry-fertilizer",
+    "/products/liquid-fertilizer",
+    "/products/neem-cake",
+    "/products/vermicompost",
+    "/projects/meerut",
+    "/learn/cbg-lpg-cng",
+    "/learn/digestate-and-organic-fertilizer",
+    "/learn/ev-and-cbg",
+    "/learn/how-anaerobic-digestion-works",
+    "/learn/organic-wastes-across-indian-states",
+    "/learn/satat-and-the-cbg-market",
+    "/learn/slurry-myth-and-fact",
+    "/learn/what-is-cbg"
+  ]
+}
+
+POST /api/public/enquiries
+------------------------
+Submit a contact form. 201 on success. Does not return the Enquiry.
+
+curl.exe -s -X POST http://127.0.0.1:3200/api/public/enquiries -H "Origin: http://127.0.0.1:3000" -H "Content-Type: application/json" -d "{\"name\":\"Anita Sharma\",\"email\":\"anita@example.com\",\"message\":\"Please call about dry fertilizer for one acre near Meerut.\"}"
+
+HTTP 201
+{
+  "message": "Your Enquiry was received."
+}
+
+Limits: name 120 characters, email a normal address, message 5000 characters.
+
+POST /api/public/enquiries (invalid)
+------------------------------------
+curl.exe -s -X POST http://127.0.0.1:3200/api/public/enquiries -H "Origin: http://127.0.0.1:3000" -H "Content-Type: application/json" -d "{}"
+
+HTTP 400
+{
+  "error": {
+    "code": "invalid-input",
+    "message": "Check the highlighted fields.",
+    "fields": {
+      "name": "Enter your name.",
+      "email": "Enter an email address.",
+      "message": "Enter a message."
+    }
+  }
+}
+
+CUSTOMER API
+------------
+POST   /api/customer/auth/signup        name, email, phone, password
+POST   /api/customer/auth/login         email, password, optional keepLoggedIn
+POST   /api/customer/auth/logout        End the Customer session
+GET    /api/customer/auth/me            Read the signed-in Customer
+PUT    /api/customer/profile            name, phone
+PUT    /api/customer/profile/password   currentPassword, newPassword
+GET    /api/customer/addresses          List saved delivery addresses
+POST   /api/customer/addresses          Save a delivery address
+PUT    /api/customer/addresses/:id      Update a saved delivery address
+DELETE /api/customer/addresses/:id      Remove a saved delivery address
+
+Set keepLoggedIn to true for a 30-day session. The default is one day.
+Address fields: recipientName, line1, optional line2, city, state, pinCode.
+Send phone and pinCode as strings.
+
+CART API
+--------
+GET    /api/customer/cart                              Read the saved Cart
+POST   /api/customer/cart/items                        Add productId, packSizeId, quantity
+PUT    /api/customer/cart/items/:productId/:packSizeId   Set quantity
+DELETE /api/customer/cart/items/:productId/:packSizeId   Remove a Pack size
+POST   /api/customer/cart/merge                        Merge a guest Cart after login
+
+Merge body:
+  {"mergeId":"<UUID>","items":[{"productId":"<UUID>","packSizeId":"<UUID>","quantity":2}]}
+Reuse the mergeId for retries with the same items. Keep rejected lines in
+the guest Cart. The limit is 100 distinct lines and 999 units per Pack size.
+
+CHECKOUT AND CUSTOMER ORDERS API
+-------------------------------
+GET  /api/customer/checkout                       Preview the Cart, delivery
+                                                  addresses, and payment method
+POST /api/customer/checkout                       Place an Order and clear the Cart
+GET  /api/customer/orders                         List the Customer's Orders
+GET  /api/customer/orders/:orderNumber            Read one Order
+GET  /api/customer/orders/:orderNumber/invoice    Download the owned Order's PDF
+POST /api/customer/orders/:orderNumber/cancel     Cancel a Placed or Confirmed
+                                                  Order, with optional reason
+
+Placement body with a saved address:
+  {"requestId":"<UUID>","cartVersion":"<from preview>","addressId":"<UUID>","addressVersion":"<address version from preview>"}
+Placement with a new address uses requestId, cartVersion, and an address
+object with the address fields above. Send one address choice.
+
+Preview Checkout again after changing the Cart or a saved address. Retry
+an uncertain placement with the same request body to retrieve the original
+Order. If published stock, price, or other Product details changed, Checkout
+returns HTTP 409 with error.details.changes and keeps the Cart.
+
+STAFF AUTHENTICATION AND MANAGEMENT API
+--------------------------------------
+POST /api/admin/auth/login           email, password
+POST /api/admin/auth/logout          End the Staff session
+GET  /api/admin/auth/me              Read the signed-in Staff member
+POST /api/admin/settings/password   currentPassword, newPassword
+
+The following routes require the Super Admin.
+GET  /api/admin/staff                 List Staff members
+POST /api/admin/staff                 Create with name, email, password
+PUT  /api/admin/staff/:id/permissions Replace the permissions map
+POST /api/admin/staff/:id/deactivate  Deactivate a Staff member
+POST /api/admin/staff/:id/reactivate  Reactivate a Staff member
+POST /api/admin/staff/:id/password    Reset with password
+
+STAFF ORDERS API
+----------------
+GET  /api/admin/orders                    Optional status, q, and page
+GET  /api/admin/orders/:orderNumber       Read Order, status history and notes
+GET  /api/admin/orders/:orderNumber/invoice Download the draft invoice PDF
+PUT  /api/admin/orders/:orderNumber/status   status, reason when cancelling
+POST /api/admin/orders/:orderNumber/notes    text
+
+Reads require Orders view Permission. Changes require Orders edit Permission.
+Status advances from Placed to Confirmed, Shipped, and Delivered. Staff can
+cancel from Placed, Confirmed, or Shipped. Internal notes are Staff-only.
+Draft invoices use the saved Pack size GST rate, or 18% if none was saved.
+
+STAFF CUSTOMER MANAGEMENT API
+-----------------------------
+GET  /api/admin/customers?q=<text>&page=<number>   Search name, email or phone
+GET  /api/admin/customers/:id                    Read details, addresses and Orders
+POST /api/admin/customers/:id/deactivate         End sessions and block sign-in
+POST /api/admin/customers/:id/reactivate         Restore sign-in access
+
+Reads require Customers view Permission. Changes require edit Permission.
+Search and page are optional. Page defaults to 1.
+
+IMAGES API
+----------
+GET   /api/admin/images       List library images
+POST  /api/admin/images       Upload a multipart form with file and alt fields
+PATCH /api/admin/images/:id   Update alt text with {"alt":"A description"}
+
+Images require view or edit Permission in at least one admin area, according
+to the action. When local image storage is enabled, files are served at the
+/uploads URLs returned by the API.
+
+CONTENT MANAGEMENT API
+----------------------
+The operations below apply to each of these base paths:
+  /api/admin/team
+  /api/admin/products
+  /api/admin/projects
+  /api/admin/gallery        Custom Albums
+  /api/admin/faqs/:place
+  /api/admin/blog/posts
+
+GET    <base>                List items and their publishing state
+POST   <base>                Create a Draft
+PUT    <base>/:id            Update the Draft
+PUT    <base>/order          Reorder with {"ids":["<first>","<second>"]}
+POST   <base>/:id/publish    Publish an item
+POST   <base>/:id/unpublish  Hide an item and keep its Draft
+DELETE <base>/:id            Delete an item
+
+GET /api/admin/faqs/places
+  List available FAQ places.
+
+PUT /api/admin/products/:id/pack-sizes/:packSizeId/stock
+  Set stock availability with {"outOfStock":true} or {"outOfStock":false}.
+
+GET    /api/admin/blog/categories      List Blog categories
+POST   /api/admin/blog/categories      Create with name
+PUT    /api/admin/blog/categories/:id  Rename with name
+DELETE /api/admin/blog/categories/:id  Remove a category with no Blog Posts
+
+Reads require view Permission for the relevant area. Changes require edit.
+For reordering, send every item in the list exactly once.
+
+BLOG COMMENTS API
+-----------------
+GET    /api/public/blog/:slug                     Includes approved comments and replies
+GET    /api/customer/blog/:slug/comments          List your own comments on a published post
+POST   /api/customer/blog/:slug/comments          Submit {"text":"Your comment"} for approval
+DELETE /api/customer/blog/comments/:id            Delete your own comment
+
+GET    /api/admin/blog/comments?status=pending&page=1  Moderation queue
+PUT    /api/admin/blog/comments/:id/status            Set {"status":"approved"} or {"status":"rejected"}
+POST   /api/admin/blog/comments/:id/replies           Post {"text":"Company reply"}
+DELETE /api/admin/blog/comments/:id                   Delete the comment and its replies
+
+Moderation requires Blog edit Permission. Replies display as Shobhit Green Energy.
+Public discussion hides comments and replies belonging to Deactivated Customers.
+Public Blog Post details use Cache-Control: no-store so discussion stays current.
+
+ENQUIRIES API
+-------------
+POST /api/public/enquiries             Submit { "name": "...", "email": "...", "message": "..." }
+GET  /api/admin/enquiries?page=1       List Enquiries newest first
+POST /api/admin/enquiries/:id/read     Open an Enquiry, mark it read, and list internal notes
+POST /api/admin/enquiries/:id/handle   Mark the Enquiry handled
+POST /api/admin/enquiries/:id/notes    Add an internal note with { "text": "..." }
+
+The public response confirms receipt. Invalid input returns field errors.
+For POST requests, send an Origin header matching the backend's APP_ORIGIN.
+Listing and opening require Enquiries view Permission. Handling and notes require edit.
+
+DASHBOARD API
+-------------
+GET /api/admin/dashboard   Today's work: { "counts": { "placedOrders", "unreadEnquiries", "pendingComments" } }
+
+placedOrders counts Orders still Placed, unreadEnquiries counts Enquiries never opened, and pendingComments
+counts Blog Comments awaiting moderation. Any signed-in Staff member may ask; each count is included only
+with view Permission in Orders, Enquiries or Blog respectively, so a Staff member without them gets {}.
+
+SEO AND SITEMAP API
+-------------------
+GET  /api/admin/seo                List Draft and Published settings for fixed pages and defaults
+PUT  /api/admin/seo/:key           Save { "title": "...", "description": "...", "imageId": null } as Draft
+POST /api/admin/seo/:key/publish   Publish the saved Draft
+GET  /api/public/seo/:key          Resolved Published SEO for a fixed page
+GET  /api/public/seo/:area/:slug   Resolved SEO for a Published Product, Project or Blog Post
+GET  /api/public/sitemap           Sitemap paths for the website to render as XML
+
+Fixed keys: defaults, home, about, products, projects, gallery, learn, contact, faq.
+Item areas: products, projects, learn. Product, Project, and Blog Post create/update
+accept a nested "seo" object with the same fields. Item SEO goes live with the item.
+Blank fields use Published site defaults. Fetch sitemap paths fresh when serving XML.
+
+PENDING WORK
+------------
+Dashboard counts are pending.
+Website integration is deferred.

@@ -8,9 +8,10 @@ import { formErrors } from '@/lib/form-errors';
 import { maxAltLength, maxUploadMegabytes as maxMegabytes } from '../../../server/images/limits.js';
 
 const acceptedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+const uploadImage = async (form) => (await api('/admin/images', { method: 'POST', body: form })).image;
 
 /** Uploads one image with its alt text; the server converts it to WebP sizes and calls back with the stored image. */
-export function ImageUploader({ onUploaded }) {
+export function ImageUploader({ onUploaded, upload = uploadImage }) {
   const [errors, setErrors] = useState({});
   const [pending, setPending] = useState(false);
 
@@ -23,7 +24,7 @@ export function ImageUploader({ onUploaded }) {
     setPending(true);
     setErrors({});
     try {
-      const { image } = await api('/admin/images', { method: 'POST', body: form });
+      const image = await upload(form);
       formElement.reset();
       onUploaded(image);
     } catch (error) {
@@ -34,7 +35,7 @@ export function ImageUploader({ onUploaded }) {
   }
 
   return (
-    <form className="grid gap-4 rounded-[1.35rem] border border-border bg-card p-5" onSubmit={submit} noValidate>
+    <form className="grid min-w-0 gap-4 rounded-md border border-border bg-panel p-5" onSubmit={submit} noValidate>
       <h2 className="font-semibold">Upload an image</h2>
       <Field
         label={`Image (JPEG, PNG or WebP, up to ${maxMegabytes} MB)`}
@@ -43,11 +44,11 @@ export function ImageUploader({ onUploaded }) {
         accept={acceptedTypes.join(',')}
         required
         error={errors.file}
-        className="py-2 file:mr-3 file:rounded-full file:border-0 file:bg-sage file:px-3 file:py-1 file:text-sm file:font-semibold"
+        className="max-w-full py-2 file:mr-3 file:rounded file:border-0 file:bg-cylinder-wash file:px-3 file:py-1 file:text-sm file:font-semibold"
       />
       <Field label="Alt text" name="alt" maxLength={maxAltLength} required error={errors.alt} placeholder="What the image shows, for people who can't see it" />
       <FormAlert>{errors.form}</FormAlert>
-      <Button type="submit" variant="forest" disabled={pending}>
+      <Button type="submit" variant="primary" disabled={pending}>
         <Upload className="size-4" aria-hidden="true" />{pending ? 'Uploading…' : 'Upload'}
       </Button>
     </form>

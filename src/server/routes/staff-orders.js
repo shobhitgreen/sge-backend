@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { HttpError } from '../http/errors.js';
 import { cancellationReason } from '../orders/checkout-input.js';
 import { orderPageSize } from '../orders/staff-orders.js';
+import { sendDraftInvoice } from '../orders/invoice.js';
 import { orderStatuses } from '../orders/status.js';
 import { textProblem } from '../validation.js';
 
@@ -27,6 +28,12 @@ export function staffOrderRoutes(orders) {
     const details = await orders.find(request.params.orderNumber);
     if (!details) throw notFound();
     response.json(details);
+  });
+
+  router.get('/:orderNumber/invoice', async (request, response) => {
+    const details = await orders.find(request.params.orderNumber);
+    if (!details) throw notFound();
+    await sendDraftInvoice(response, details.order);
   });
 
   router.put('/:orderNumber/status', async (request, response) => {

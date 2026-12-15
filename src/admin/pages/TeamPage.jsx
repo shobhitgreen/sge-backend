@@ -2,86 +2,62 @@ import { useState } from 'react';
 import { UserPlus } from 'lucide-react';
 import { PageHeader } from '@/components/AdminLayout.jsx';
 import { ImagePicker } from '@/components/images/ImagePicker.jsx';
-import { PublishingControls, PublishingMessages, StatusBadge, usePublishableList } from '@/components/publishing.jsx';
+import { PublishingMessages, StatusBadge, usePublishableList } from '@/components/publishing.jsx';
 import { Button } from '@/components/ui/button.jsx';
+import { EditorForm, useContentEdits } from '@/components/ui/editor.jsx';
 import { Field } from '@/components/ui/field.jsx';
-import { FormAlert } from '@/components/ui/form-alert.jsx';
-import { canEdit, canEditImages } from '@/lib/areas';
+import { Thumbnail } from '@/components/ui/item-list.jsx';
+import { canEdit, canEditImages, canView } from '@/lib/areas';
+import { PageSeoReference } from '@/components/SeoFields.jsx';
 import { formErrors } from '@/lib/form-errors';
 import { maxNameLength, maxRoleLength } from '../../server/team/limits.js';
 
-export function TeamPage({ staff }) {
+import { PublishableView } from '@/components/PublishableView.jsx';
+import { Link, navigate, queryHref } from '@/lib/route.jsx';
+import { RouteState } from '@/pages/RouteState.jsx';
+
+const path = '/admin/team';
+export function TeamPage({ staff, searchParams }) {
   const editable = canEdit(staff, 'team');
   const list = usePublishableList('/admin/team', { listName: 'teamMembers', itemName: 'teamMember' });
-  const [adding, setAdding] = useState(false);
+  const view = Object.fromEntries(searchParams);
+  const id = searchParams.get('record');
+  const copyId = id === 'new' ? searchParams.get('copy') : null;
+  delete view.record;
+  delete view.copy;
+  const href = (record, copy = '') => queryHref(path, { ...view, record, copy });
+  const close = () => navigate(href());
+  const record = list.items?.find((item) => item.id === id);
+  const copy = copyId ? list.items?.find((item) => item.id === copyId)?.draft : undefined;
+  const adding = id === 'new' && editable;
+  if (id && list.items && ((!adding && !record) || (copyId && !copy))) return <RouteState />;
+  const initial = copy ? { ...copy, name: (copy.name + ' (copy)').slice(0, maxNameLength) } : record?.draft;
 
-  return (
-    <>
-      <PageHeader
-        title="Team"
-        description="The people shown on the About page. Changes are saved as a Draft; the website shows them once you publish."
-      >
-        {editable && !adding && <Button variant="forest" onClick={() => setAdding(true)}><UserPlus className="size-4" aria-hidden="true" />Add Team Member</Button>}
-      </PageHeader>
-      {adding && (
-        <TeamMemberForm
-          title="New Team Member"
-          staff={staff}
-          onCancel={() => setAdding(false)}
-          onSave={async (details) => {
-            await list.create(details, `${details.name} saved as a Draft. Publish to show them on the website.`);
-            setAdding(false);
-          }}
-        />
-      )}
-      <PublishingMessages list={list} />
-      {list.items?.length === 0 && <p className="text-muted">No Team Members yet.</p>}
-      <ol className="grid gap-4">
-        {list.items?.map((member, index) => (
-          <TeamMemberCard key={member.id} list={list} index={index} staff={staff} editable={editable} />
-        ))}
-      </ol>
-    </>
-  );
+  return <>
+    <PageHeader title={record?.draft.name ?? (adding ? 'New Team Member' : 'Team')} description={!id ? 'Manage the Team Members shown on the About page.' : undefined}>
+      {id ? <Link href={href()} className="text-sm font-semibold underline">Back to Team</Link>
+        : editable && list.items && <Button type="button" variant="primary" onClick={() => navigate(href('new'))}><UserPlus size={16} aria-hidden="true" />Add Team Member</Button>}
+    </PageHeader>
+    {!id ? <PublishableView list={list} label="Team" staff={staff} editable={editable} path={path} params={searchParams}
+      getName={({ draft }) => draft.name} getHref={({ id }) => queryHref(path, { record: id })} getImage={({ draft }) => draft.image}
+      extraColumns={[{ key: 'role', label: 'Role', value: ({ draft }) => draft.role }]} renderDetails={({ draft }) => <p className="text-sm text-muted">{draft.role}</p>} onDuplicate={({ id }) => navigate(href('new', id))} />
+      : <PublishingMessages list={list} />}
+    {list.items && (adding || (record && editable)) && <TeamMemberForm key={id + (copyId ?? '')} title={adding ? copy ? 'Duplicate Team Member' : 'New Team Member' : 'Edit Team Member'}
+      staff={staff} initial={initial} status={record?.status} onCancel={close} onSave={async (values, markSaved) => {
+        if (adding) await list.create(values, 'Team Member saved as a Draft.');
+        else await list.save(id, values);
+        markSaved();
+        close();
+      }} />}
+    {record && !editable && <div className="flex flex-wrap items-center gap-4 rounded-md border border-border bg-panel p-4">
+        <Thumbnail image={record.draft.image} round fallback={initials(record.draft.name)} />
+        <p className="text-sm text-muted">{record.draft.role}</p><StatusBadge status={record.status} />
+      </div>}
+  </>;
 }
 
-function TeamMemberCard({ list, index, staff, editable }) {
-  const [editing, setEditing] = useState(false);
-  const { id, draft, status } = list.items[index];
-
-  if (editing) {
-    return (
-      <li>
-        <TeamMemberForm
-          title={`Edit ${draft.name}`}
-          staff={staff}
-          initial={draft}
-          onCancel={() => setEditing(false)}
-          onSave={async (details) => {
-            await list.save(id, details);
-            setEditing(false);
-          }}
-        />
-      </li>
-    );
-  }
-
-  return (
-    <li className="flex flex-wrap items-center gap-4 rounded-[1.35rem] border border-border bg-card p-4">
-      {draft.image
-        ? <img src={draft.image.sizes.small.url} alt="" className="size-16 rounded-full bg-sage object-cover" />
-        : <span className="grid size-16 place-items-center rounded-full bg-sage text-lg font-semibold text-forest" aria-hidden="true">{initials(draft.name)}</span>}
-      <div className="min-w-0 flex-1">
-        <p className="font-semibold">{draft.name}</p>
-        <p className="text-sm text-muted">{draft.role}</p>
-      </div>
-      <StatusBadge status={status} />
-      {editable && <PublishingControls list={list} index={index} name={draft.name} onEdit={() => setEditing(true)} />}
-    </li>
-  );
-}
-
-function TeamMemberForm({ title, staff, initial, onSave, onCancel }) {
+function TeamMemberForm({ title, staff, initial, status, onSave, onCancel }) {
+  const editing = useContentEdits();
   const [image, setImage] = useState(initial?.image ?? null);
   const [errors, setErrors] = useState({});
   const [pending, setPending] = useState(false);
@@ -92,7 +68,7 @@ function TeamMemberForm({ title, staff, initial, onSave, onCancel }) {
     setPending(true);
     setErrors({});
     try {
-      await onSave({ name: form.get('name'), role: form.get('role'), imageId: image?.id ?? null });
+      await onSave({ name: form.get('name'), role: form.get('role'), imageId: image?.id ?? null }, editing.markSaved);
     } catch (error) {
       setErrors(formErrors(error));
       setPending(false);
@@ -100,19 +76,12 @@ function TeamMemberForm({ title, staff, initial, onSave, onCancel }) {
   }
 
   return (
-    <section className="mb-6 max-w-xl rounded-[1.35rem] border border-border bg-card p-6">
-      <h2 className="text-lg font-semibold">{title}</h2>
-      <form className="mt-5 grid gap-4" onSubmit={submit} noValidate>
-        <Field label="Name" name="name" defaultValue={initial?.name} autoComplete="off" required maxLength={maxNameLength} error={errors.name} />
-        <Field label="Role" name="role" defaultValue={initial?.role} autoComplete="off" required maxLength={maxRoleLength} error={errors.role} />
-        <ImagePicker label="Photo (optional)" value={image} onChange={setImage} editable={canEditImages(staff)} />
-        <FormAlert>{errors.imageId ?? errors.form}</FormAlert>
-        <div className="flex gap-3">
-          <Button type="submit" variant="forest" disabled={pending}>{pending ? 'Saving…' : 'Save Draft'}</Button>
-          <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
-        </div>
-      </form>
-    </section>
+    <EditorForm title={title} status={initial ? status : undefined} onSubmit={submit} onCancel={onCancel} pending={pending} editing={editing} error={errors.imageId ?? errors.form}>
+      <Field label="Name" name="name" defaultValue={initial?.name} autoComplete="off" required maxLength={maxNameLength} error={errors.name} />
+      <Field label="Role" name="role" defaultValue={initial?.role} autoComplete="off" required maxLength={maxRoleLength} error={errors.role} />
+      <ImagePicker label="Photo (optional)" value={image} onChange={(value) => { editing.markDirty(); setImage(value); }} editable={canEditImages(staff)} />
+      <PageSeoReference name="About" href={canView(staff, 'seo') ? '/admin/pages/about' : undefined} />
+    </EditorForm>
   );
 }
 

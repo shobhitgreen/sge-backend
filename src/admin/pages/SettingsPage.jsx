@@ -38,17 +38,16 @@ export function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" />
-      <section className="max-w-md rounded-[1.35rem] border border-border bg-card p-6">
-        <h2 className="text-lg font-semibold">Change your password</h2>
-        <p className="mt-1 text-sm text-muted">You stay signed in here; any other devices are signed out.</p>
+      <PageHeader title="Settings" description="You stay signed in here. Any other devices are signed out when the password changes." />
+      <section className="max-w-md rounded-md border border-border bg-panel p-6">
+        <h2 className="text-lg font-bold">Change your password</h2>
         <form className="mt-5 grid gap-4" onSubmit={submit} noValidate>
           <Field label="Current password" name="currentPassword" type="password" autoComplete="current-password" required error={errors.currentPassword} />
           <Field label="New password" name="newPassword" type="password" autoComplete="new-password" minLength={12} required error={errors.newPassword} />
           <Field label="Repeat new password" name="confirmPassword" type="password" autoComplete="new-password" required error={errors.confirmPassword} />
           <FormAlert>{errors.form}</FormAlert>
           <FormSuccess>{changed && 'Your password has been changed.'}</FormSuccess>
-          <Button type="submit" variant="forest" disabled={pending}>{pending ? 'Saving…' : 'Change password'}</Button>
+          <Button type="submit" variant="primary" disabled={pending}>{pending ? 'Saving…' : 'Change password'}</Button>
         </form>
       </section>
     </>

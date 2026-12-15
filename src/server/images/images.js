@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { desc, eq, inArray } from 'drizzle-orm';
+import { desc, eq, inArray, isNull } from 'drizzle-orm';
 import sharp from 'sharp';
 import { isUuid } from '../db/ids.js';
 import { images } from '../db/schema.js';
@@ -123,10 +123,10 @@ export function createImages({ database: { db }, storage }) {
 
   return {
     /**
-     * @param {{ data: Buffer | undefined, alt: unknown, uploadedBy: string | null, importKey?: string }} upload
+     * @param {{ data: Buffer | undefined, alt: unknown, uploadedBy: string | null, uploadedByCustomer?: string | null, importKey?: string }} upload
      * @returns {Promise<Outcome>}
      */
-    async upload({ data, alt, uploadedBy, importKey }) {
+    async upload({ data, alt, uploadedBy, uploadedByCustomer = null, importKey }) {
       const problems = {};
       if (!data?.length) problems.file = 'Choose an image to upload.';
       else if (!detectImageType(data)) problems.file = 'Upload a JPEG, PNG or WebP image.';
@@ -164,6 +164,7 @@ export function createImages({ database: { db }, storage }) {
           height: converted.height,
           sizes,
           uploadedBy,
+          uploadedByCustomer,
           importKey,
         }).returning();
         return { result: 'done', image: toImage(row) };
@@ -174,7 +175,7 @@ export function createImages({ database: { db }, storage }) {
     },
 
     async list() {
-      const rows = await db.select().from(images).orderBy(desc(images.createdAt));
+      const rows = await db.select().from(images).where(isNull(images.uploadedByCustomer)).orderBy(desc(images.createdAt));
       return rows.map(toImage);
     },
 

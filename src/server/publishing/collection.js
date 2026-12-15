@@ -175,8 +175,8 @@ export function createPublishableCollection({ db, table, clean, pagesShowingIt, 
         .returning())[0]);
     },
 
-    /** @param {string} id @returns {Promise<Outcome>} */
-    publish: (id) => changeLiveCopy(id, { published: sql`${table.draft}`, publishedAt: new Date() }),
+    /** @param {string} id @param {object} [fields] @returns {Promise<Outcome>} */
+    publish: (id, fields) => changeLiveCopy(id, { ...fields, published: sql`${table.draft}`, publishedAt: new Date() }),
 
     /** @param {string} id @returns {Promise<Outcome>} */
     unpublish: (id) => changeLiveCopy(id, { published: null, publishedAt: null }),

@@ -1,129 +1,117 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { PageHeader } from '@/components/AdminLayout.jsx';
-import { PublishingControls, PublishingMessages, StatusBadge, usePublishableList } from '@/components/publishing.jsx';
+import { EmptyState, Tabs } from '@/components/ui/admin-primitives.jsx';
+import { PublishingMessages, StatusBadge, usePublishableList } from '@/components/publishing.jsx';
 import { Button } from '@/components/ui/button.jsx';
-import { Field } from '@/components/ui/field.jsx';
+import { EditorForm, useContentEdits } from '@/components/ui/editor.jsx';
+import { controlClass, Field } from '@/components/ui/field.jsx';
+import { PublishableView } from '@/components/PublishableView.jsx';
+import { RouteState } from '@/pages/RouteState.jsx';
 import { FormAlert } from '@/components/ui/form-alert.jsx';
-import { api } from '@/lib/api';
-import { canEdit } from '@/lib/areas';
+import { useAdminQuery } from '@/lib/admin-query.js';
+import { canEdit, canView } from '@/lib/areas';
+import { PageSeoReference } from '@/components/SeoFields.jsx';
 import { formErrors } from '@/lib/form-errors';
-import { navigate } from '@/lib/route.jsx';
+import { Link, navigate, queryHref } from '@/lib/route.jsx';
 import { maxAnswerLength, maxQuestionLength } from '../../server/faqs/limits.js';
 
 const placeGroups = [
-  { label: 'Pages', matches: (place) => !place.includes(':') },
-  { label: 'Products', matches: (place) => place.startsWith('product:') },
-  { label: 'Projects', matches: (place) => place.startsWith('project:') },
+  { id: 'general', label: 'General', matches: (place) => !place.includes(':') },
+  { id: 'product', label: 'Product', matches: (place) => place.startsWith('product:') },
+  { id: 'project', label: 'Project', matches: (place) => place.startsWith('project:') },
 ];
 
 /** @param {{ staff: object, detail: string }} props `detail` is the FAQ place in the address, such as `general`. */
-export function FaqsPage({ staff, detail }) {
+export function FaqsPage({ staff, detail, searchParams }) {
   const editable = canEdit(staff, 'faqs');
   const pickerId = useId();
-  const [places, setPlaces] = useState(null);
-  const [loadError, setLoadError] = useState(null);
+  const query = useAdminQuery('/admin/faqs/places', 'FAQ places');
+  const places = query.data?.places;
+  const loadError = query.error?.message;
 
-  useEffect(() => {
-    api('/admin/faqs/places').then((body) => setPlaces(body.places), (error) => setLoadError(error.message));
-  }, []);
-
-  const place = places?.find((candidate) => candidate.place === detail) ?? places?.[0];
+  const requested = searchParams.get('place') ?? detail;
+  const scope = placeGroups.find(({ id }) => id === searchParams.get('scope'))
+    ?? placeGroups.find(({ matches }) => requested && matches(requested)) ?? placeGroups[0];
+  const inScope = places?.filter(({ place }) => scope.matches(place)) ?? [];
+  const place = inScope.find((candidate) => candidate.place === requested)
+    ?? (scope.id === 'general' ? inScope.find((candidate) => candidate.place === 'general') : undefined) ?? inScope[0];
+  const scopeHref = (id, next = '') => queryHref('/admin/faqs', { ...Object.fromEntries(searchParams), record: '', copy: '', page: '', scope: id, place: next });
 
   return (
     <>
       <PageHeader
         title="FAQs"
-        description="Questions and answers, kept in separate lists for each place they appear: the Products page, the General FAQs, and each Product and Project. Changes are saved as a Draft; the website shows them once you publish."
+        description="Questions and answers, kept in a separate list for each place they appear: the Products page, the General FAQs, and each Product and Project."
       />
       <FormAlert>{loadError}</FormAlert>
-      {places && (
+      <Tabs panelId="FAQ scope" value={scope.id} tabs={placeGroups.map(({ id, label }) => ({ id, label, href: scopeHref(id), as: Link }))} />
+      {places && !place && <EmptyState title={`No ${scope.label.toLowerCase()} FAQ locations`} />}
+      {place && (
         <div className="mb-6 grid max-w-md gap-1.5">
           <label htmlFor={pickerId} className="text-sm font-semibold">FAQ place</label>
           <select
             id={pickerId}
             value={place.place}
-            onChange={(event) => navigate(`/faqs/${event.target.value}`)}
-            className="min-h-11 rounded-xl border border-border bg-card px-3 outline-none focus:border-forest focus:ring-2 focus:ring-amber/40"
+            onChange={(event) => navigate(scopeHref(scope.id, event.target.value))}
+            className={controlClass}
           >
-            {placeGroups.map((group) => {
-              const inGroup = places.filter(({ place: id }) => group.matches(id));
-              return inGroup.length > 0 && (
-                <optgroup key={group.label} label={group.label}>
-                  {inGroup.map(({ place: id, label }) => <option key={id} value={id}>{label}</option>)}
-                </optgroup>
-              );
-            })}
+            {inScope.map(({ place: id, label }) => <option key={id} value={id}>{label}</option>)}
           </select>
         </div>
       )}
-      {place && <FaqPlaceList key={place.place} place={place} editable={editable} />}
+      {place && <FaqPlaceList key={place.place} place={place} editable={editable} staff={staff} params={searchParams} scope={scope.id} />}
     </>
   );
 }
 
-function FaqPlaceList({ place, editable }) {
+function FaqPlaceList({ place, editable, staff, params, scope }) {
   const list = usePublishableList(`/admin/faqs/${place.place}`, { listName: 'faqs', itemName: 'faq' });
-  const [adding, setAdding] = useState(false);
+  const path = '/admin/faqs';
+  const view = { ...Object.fromEntries(params), scope, place: place.place };
+  const id = params.get('record');
+  const copyId = id === 'new' ? params.get('copy') : null;
+  const record = list.items?.find((item) => item.id === id);
+  const copy = copyId ? list.items?.find((item) => item.id === copyId)?.draft : undefined;
+  const adding = id === 'new' && editable;
+  const [owner, ownerId] = place.place.split(':');
+  const ownerArea = owner === 'product' ? 'products' : 'projects';
+  const seoHref = ownerId
+    ? (canView(staff, ownerArea) ? `/admin/${ownerArea}/${ownerId}` : undefined)
+    : (canView(staff, 'seo') ? '/admin/pages/' + (owner === 'general' ? 'faq' : 'products') : undefined);
+  const href = (record, copy = '') => queryHref(path, { ...view, record, copy });
+  const close = () => navigate(href());
+  if (id && list.items && ((!adding && !record) || (copyId && !copy))) return <RouteState />;
 
-  return (
-    <section aria-label={`${place.label} FAQs`}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">Shown on the website at <span className="font-semibold text-ink">{place.page}</span>.</p>
-        {editable && !adding && <Button variant="forest" size="sm" onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden="true" />Add FAQ</Button>}
-      </div>
-      {adding && (
-        <FaqForm
-          title={`New FAQ for ${place.label}`}
-          onCancel={() => setAdding(false)}
-          onSave={async (details) => {
-            await list.create(details, 'FAQ saved as a Draft. Publish to show it on the website.');
-            setAdding(false);
-          }}
-        />
-      )}
-      <PublishingMessages list={list} />
-      {list.items?.length === 0 && <p className="text-muted">No FAQs for {place.label} yet.</p>}
-      <ol className="grid gap-4">
-        {list.items?.map((faq, index) => <FaqCard key={faq.id} list={list} index={index} editable={editable} />)}
-      </ol>
-    </section>
-  );
+  return <section aria-label={`${place.label} FAQs`}>
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <p className="text-sm text-muted">Shown on the website at <span className="font-semibold text-ink">{place.page}</span>.</p>
+      {id ? <Link href={href()} className="text-sm font-semibold underline">Back to FAQs</Link>
+        : editable && list.items && <Button type="button" variant="primary" size="sm" onClick={() => navigate(href('new'))}><Plus size={16} aria-hidden="true" />Add FAQ</Button>}
+    </div>
+    {!id ? <PublishableView list={list} label="FAQs" staff={staff} editable={editable} path={path} params={new URLSearchParams(view)}
+      getName={({ draft }) => draft.question} getHref={({ id }) => queryHref(path, { scope, place: place.place, record: id })}
+      searchText={({ draft }) => [draft.question, draft.answer].join(' ')}
+      extraColumns={[{ key: 'answer', label: 'Answer', value: ({ draft }) => draft.answer, render: ({ draft }) => <p className="max-w-lg truncate text-sm text-muted">{draft.answer}</p> }]}
+      renderDetails={({ draft }) => <p className="line-clamp-3 text-sm text-muted">{draft.answer}</p>} onDuplicate={({ id }) => navigate(href('new', id))} />
+      : <PublishingMessages list={list} />}
+    {list.items && (adding || (record && editable)) && <FaqForm key={id + (copyId ?? '')} title={copy ? 'Duplicate FAQ' : adding ? `New FAQ for ${place.label}` : 'Edit FAQ'}
+      initial={copy ? { ...copy, question: (copy.question + ' (copy)').slice(0, maxQuestionLength) } : record?.draft} status={record?.status} onCancel={close}
+      seo={<PageSeoReference name={place.label} href={seoHref} />}
+      onSave={async (details, markSaved) => {
+        if (adding) await list.create(details, 'FAQ saved as a Draft.');
+        else await list.save(id, details);
+        markSaved();
+        close();
+      }} />}
+    {record && !editable && <article className="grid gap-2 rounded-md border border-border bg-panel p-4">
+      <h2 className="break-words font-bold">{record.draft.question}</h2><StatusBadge status={record.status} /><p className="whitespace-pre-line break-words text-sm">{record.draft.answer}</p>
+    </article>}
+  </section>;
 }
 
-function FaqCard({ list, index, editable }) {
-  const [editing, setEditing] = useState(false);
-  const { id, draft, status } = list.items[index];
-
-  if (editing) {
-    return (
-      <li>
-        <FaqForm
-          title="Edit FAQ"
-          initial={draft}
-          onCancel={() => setEditing(false)}
-          onSave={async (details) => {
-            await list.save(id, details);
-            setEditing(false);
-          }}
-        />
-      </li>
-    );
-  }
-
-  return (
-    <li className="grid gap-3 rounded-[1.35rem] border border-border bg-card p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="min-w-0 flex-1 font-semibold">{draft.question}</p>
-        <StatusBadge status={status} />
-      </div>
-      <p className="line-clamp-3 whitespace-pre-line text-sm text-muted">{draft.answer}</p>
-      {editable && <PublishingControls list={list} index={index} name={`“${draft.question}”`} onEdit={() => setEditing(true)} />}
-    </li>
-  );
-}
-
-function FaqForm({ title, initial, onSave, onCancel }) {
+function FaqForm({ title, initial, status, onSave, onCancel, seo }) {
+  const editing = useContentEdits();
   const [errors, setErrors] = useState({});
   const [pending, setPending] = useState(false);
 
@@ -133,7 +121,7 @@ function FaqForm({ title, initial, onSave, onCancel }) {
     setPending(true);
     setErrors({});
     try {
-      await onSave({ question: form.get('question'), answer: form.get('answer') });
+      await onSave({ question: form.get('question'), answer: form.get('answer') }, editing.markSaved);
     } catch (error) {
       setErrors(formErrors(error));
       setPending(false);
@@ -141,17 +129,10 @@ function FaqForm({ title, initial, onSave, onCancel }) {
   }
 
   return (
-    <section className="mb-6 max-w-2xl rounded-[1.35rem] border border-border bg-card p-6">
-      <h2 className="text-lg font-semibold">{title}</h2>
-      <form className="mt-5 grid gap-4" onSubmit={submit} noValidate>
-        <Field label="Question" name="question" defaultValue={initial?.question} autoComplete="off" required maxLength={maxQuestionLength} error={errors.question} />
-        <Field label="Answer" name="answer" multiline defaultValue={initial?.answer} required maxLength={maxAnswerLength} error={errors.answer} />
-        <FormAlert>{errors.form}</FormAlert>
-        <div className="flex gap-3">
-          <Button type="submit" variant="forest" disabled={pending}>{pending ? 'Saving…' : 'Save Draft'}</Button>
-          <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
-        </div>
-      </form>
-    </section>
+    <EditorForm title={title} status={initial ? status : undefined} onSubmit={submit} onCancel={onCancel} pending={pending} editing={editing} error={errors.form}>
+      <Field label="Question" name="question" defaultValue={initial?.question} autoComplete="off" required maxLength={maxQuestionLength} error={errors.question} />
+      <Field label="Answer" name="answer" multiline defaultValue={initial?.answer} required maxLength={maxAnswerLength} error={errors.answer} />
+      {seo}
+    </EditorForm>
   );
 }

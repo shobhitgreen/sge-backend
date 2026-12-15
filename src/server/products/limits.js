@@ -11,6 +11,11 @@ export const maxPackSizes = 20;
 export const maxPackSizeLabelLength = 50;
 /** ₹1 crore, in paise. */
 export const maxPricePaise = 1_000_000_000;
+/**
+ * Complete product IDs accepted by `GET /api/public/catalogue?ids=`.
+ * The list is validated as whole IDs. It is not cut off at a character count.
+ */
+export const maxCatalogueIds = 50;
 
 /** @typedef {'orderable' | 'display-only'} ProductKind */
 /** @type {Record<ProductKind, string>} */

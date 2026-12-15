@@ -18,6 +18,25 @@ test('changes from another origin, or with no origin, are refused', async () => 
   assert.equal(client.cookies.size, 0);
 });
 
+test('a configured website origin may change customer data and answers a credentialed preflight', async () => {
+  const website = 'http://127.0.0.1:3000';
+  const { client } = await startApp({ config: { browserOrigins: [website] } });
+
+  const preflight = await client.request('OPTIONS', '/api/customer/auth/login', { origin: website });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), website);
+  assert.equal(preflight.headers.get('access-control-allow-credentials'), 'true');
+
+  const login = await client.post('/api/customer/auth/login', {}, { origin: website });
+  assert.notEqual(login.status, 403);
+  assert.equal(login.headers.get('access-control-allow-origin'), website);
+
+  const foreign = await client.post('/api/customer/auth/login', {}, { origin: 'https://evil.example' });
+  assert.equal(foreign.status, 403);
+  assert.equal(foreign.body.error.code, 'bad-origin');
+  assert.equal(foreign.headers.get('access-control-allow-origin'), null);
+});
+
 test('reading data does not require an origin', async () => {
   const { client } = await startApp();
 
