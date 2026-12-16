@@ -3,7 +3,7 @@ import { cva } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 export const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded px-4 text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-45',
+  'admin-action inline-flex items-center justify-center gap-2 whitespace-nowrap px-4 text-sm font-semibold transition-[color,background-color,border-color,outline-color,box-shadow] duration-(--admin-duration-feedback) disabled:pointer-events-none disabled:opacity-45',
   {
     variants: {
       variant: {

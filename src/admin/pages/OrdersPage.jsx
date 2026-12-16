@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Download } from 'lucide-react';
+import { ArrowLeft, Banknote, CalendarDays, ChevronDown, Download, Eye, ListFilter } from 'lucide-react';
 import { PageHeader } from '@/components/AdminLayout.jsx';
 import { CollectionView } from '@/components/CollectionView.jsx';
 import { OrderStatusBadge, OrderStatusDialog, orderStatusAction, orderStatusName } from '@/components/OrderStatusDialog.jsx';
-import { ActionMenu, MenuItem } from '@/components/ui/action-menu.jsx';
-import { Skeleton, Tabs, Toast } from '@/components/ui/admin-primitives.jsx';
+import { ActionMenu, MenuItem, MenuSeparator } from '@/components/ui/action-menu.jsx';
+import { Skeleton, Toast } from '@/components/ui/admin-primitives.jsx';
 import { Button, buttonVariants } from '@/components/ui/button.jsx';
-import { Field } from '@/components/ui/field.jsx';
+import { Field, controlClass } from '@/components/ui/field.jsx';
+import { Popover, usePopoverClose } from '@/components/ui/popover.jsx';
 import { FormAlert, FormSuccess } from '@/components/ui/form-alert.jsx';
 import { api } from '@/lib/api';
 import { matchingAdminData } from '@/lib/admin-cache.js';
 import { useAdminQuery } from '@/lib/admin-query.js';
 import { canEdit } from '@/lib/areas';
-import { Link, listFilters, queryHref } from '@/lib/route.jsx';
+import { Link, listFilters, navigate, queryHref } from '@/lib/route.jsx';
 import { canStaffCancel, nextOrderStatus, orderStatuses } from '../../server/orders/status.js';
 import { formatRupees } from '../../server/products/prices.js';
 
@@ -24,7 +25,7 @@ function OrderTime({ value }) {
 }
 
 function useOrders(path, number) {
-  const query = useAdminQuery(path, number ? 'Order details' : 'Order queue', number ? {
+  const query = useAdminQuery(path, number ? {
     refetchOnMount: 'always',
     placeholderData: () => {
       const summary = matchingAdminData(root).flatMap(({ orders = [] }) => orders).find(({ orderNumber }) => orderNumber === number);
@@ -38,18 +39,105 @@ function useOrders(path, number) {
 }
 
 const orderName = (order) => order.orderNumber;
+const paymentNames = { 'cash-on-delivery': 'Cash on delivery' };
 const orderColumns = [
-  { key: 'number', label: 'Order', value: orderName, required: true, render: (order, href) => <Link href={href} className="font-mono font-semibold underline underline-offset-2">{order.orderNumber}</Link> },
+  { key: 'number', label: 'Order', value: orderName, required: true, render: (order, href) => <Link href={href} className="font-mono font-semibold text-[var(--focus)] underline-offset-2 hover:underline">{order.orderNumber}</Link> },
+  { key: 'purchased', label: 'Purchased', value: (order) => order.purchased, render: (order) => <span className="block max-w-60 truncate" title={order.purchased}>
+    {order.purchased}{order.lineCount > 1 && <span className="text-muted"> +{order.lineCount - 1} more</span>}
+  </span> },
+  { key: 'status', label: 'Status', value: (order) => orderStatusName[order.status], render: (order) => <OrderStatusBadge status={order.status} /> },
   { key: 'name', label: 'Customer', value: (order) => order.customer.name, render: ({ customer }) => <span className="block max-w-52 wrap-break-word whitespace-normal">{customer.name}</span> },
-  { key: 'status', label: 'Fulfillment', value: (order) => orderStatusName[order.status], render: (order) => <OrderStatusBadge status={order.status} /> },
+  { key: 'payment', label: 'Payment method', value: (order) => paymentNames[order.paymentMethod] ?? order.paymentMethod, render: (order) => <span className="inline-flex items-center gap-1.5">
+    <Banknote size={16} className="text-muted" aria-hidden="true" />{paymentNames[order.paymentMethod] ?? order.paymentMethod}
+  </span> },
+  { key: 'items', label: 'Items', value: (order) => order.items, numeric: true },
   { key: 'date', label: 'Placed (IST)', value: (order) => order.placedAt, render: (order) => <OrderTime value={order.placedAt} /> },
   { key: 'total', label: 'Total', value: (order) => order.totalPaise / 100, numeric: true, render: (order) => formatRupees(order.totalPaise) },
 ];
 
-function ordersPath({ q, status, page }) {
+function ordersPath({ q, status, from, to, page }) {
   const query = new URLSearchParams({ q, page: String(page) });
   if (status) query.set('status', status);
+  if (from) query.set('from', from);
+  if (to) query.set('to', to);
   return `${root}?${query}`;
+}
+
+const dayPattern = /^\d{4}-\d{2}-\d{2}$/;
+const shortDay = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const indiaToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+const shiftDay = (day, by) => {
+  const date = new Date(day + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() + by);
+  return date.toISOString().slice(0, 10);
+};
+const datePresets = [['Today', 0], ['Last 7 days', 6], ['Last 30 days', 29], ['Last 90 days', 89]];
+
+function rangeLabel(from, to) {
+  const day = (value) => shortDay.format(new Date(value + 'T00:00:00Z'));
+  if (from && to) return from === to ? day(from) : `${day(from)} – ${day(to)}`;
+  if (from) return `From ${day(from)}`;
+  return to ? `Until ${day(to)}` : 'Any date';
+}
+
+function DateRangeFilter({ from, to, onChange }) {
+  return <Popover label="Placed date" active={Boolean(from || to)}
+    trigger={<><CalendarDays size={15} aria-hidden="true" />{rangeLabel(from, to)}<ChevronDown size={14} aria-hidden="true" /></>}>
+    <DateRangeForm from={from} to={to} onChange={onChange} />
+  </Popover>;
+}
+
+function DateRangeForm({ from, to, onChange }) {
+  const close = usePopoverClose();
+  const today = indiaToday();
+  const apply = (next) => {
+    onChange(next.from && next.to && next.from > next.to ? { from: next.to, to: next.from } : next);
+    close();
+  };
+  return <div className="grid gap-3">
+    <p className="text-sm font-bold">Placed date (India time)</p>
+    <div className="grid grid-cols-2 gap-1.5">
+      {datePresets.map(([label, back]) => {
+        const start = shiftDay(today, -back);
+        const current = from === start && to === today;
+        return <Button key={label} type="button" size="sm" variant={current ? 'primary' : 'secondary'} aria-pressed={current} onClick={() => apply({ from: start, to: today })}>{label}</Button>;
+      })}
+    </div>
+    <form className="grid gap-2 border-t border-border pt-3" onSubmit={(event) => {
+      event.preventDefault();
+      const values = new FormData(event.currentTarget);
+      apply({ from: String(values.get('from')), to: String(values.get('to')) });
+    }}>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="grid gap-1 text-xs font-semibold">From<input type="date" name="from" defaultValue={from} max={today} className={controlClass + ' text-sm'} /></label>
+        <label className="grid gap-1 text-xs font-semibold">To<input type="date" name="to" defaultValue={to} max={today} className={controlClass + ' text-sm'} /></label>
+      </div>
+      <div className="flex justify-between gap-2">
+        <Button type="button" size="sm" variant="ghost" disabled={!from && !to} onClick={() => apply({ from: '', to: '' })}>Any date</Button>
+        <Button type="submit" size="sm" variant="primary">Apply</Button>
+      </div>
+    </form>
+  </div>;
+}
+
+function StatusFilter({ status, newOrderCount, onChange }) {
+  return <Popover label="Filter orders" active={Boolean(status)} className="w-60"
+    trigger={<><ListFilter size={15} aria-hidden="true" />Filter
+      {status && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-ink px-1 text-[11px] font-bold text-panel" aria-label="1 filter on">1</span>}</>}>
+    <StatusOptions status={status} newOrderCount={newOrderCount} onChange={onChange} />
+  </Popover>;
+}
+
+function StatusOptions({ status, newOrderCount, onChange }) {
+  const close = usePopoverClose();
+  return <fieldset className="grid gap-1">
+    <legend className="mb-2 text-sm font-bold">Status</legend>
+    {['', ...orderStatuses].map((id) => <label key={id} className="flex min-h-9 cursor-pointer items-center gap-2.5 rounded px-2 text-sm hover:bg-background">
+      <input type="radio" name="order-status" className="size-4 accent-cylinder" checked={status === id} onChange={() => { onChange(id); close(); }} />
+      {id ? orderStatusName[id] : 'All orders'}
+      {id === 'placed' && newOrderCount != null && <span className="ml-auto font-mono text-xs text-muted">{newOrderCount} waiting</span>}
+    </label>)}
+  </fieldset>;
 }
 
 export function OrdersPage({ staff, detail, searchParams, newOrderCount }) {
@@ -62,15 +150,13 @@ function OrderList({ staff, params, newOrderCount }) {
   const { q, page } = listFilters(params);
   const requested = params.get('status');
   const status = orderStatuses.includes(requested) ? requested : '';
-  const list = useOrders(ordersPath({ q, status, page }));
+  const [from, to] = ['from', 'to'].map((key) => dayPattern.test(params.get(key) ?? '') ? params.get(key) : '');
+  const list = useOrders(ordersPath({ q, status, from, to, page }));
   const [transition, setTransition] = useState(null);
   const [notice, setNotice] = useState(null);
   const editable = canEdit(staff, 'orders');
-  const href = (next) => queryHref(root, { ...Object.fromEntries(params), status: next, page: '' });
-  const tabs = ['', ...orderStatuses].map((id) => {
-    const label = id === 'placed' && newOrderCount != null ? `Placed (${newOrderCount})` : orderStatusName[id] ?? 'All orders';
-    return { id, label, href: href(id), as: Link };
-  });
+  const filtered = Boolean(status || from || to);
+  const update = (patch) => navigate(queryHref(root, { ...Object.fromEntries(params), ...patch, page: '' }));
 
   function openTransition(order, target) {
     setNotice(null);
@@ -78,19 +164,26 @@ function OrderList({ staff, params, newOrderCount }) {
   }
 
   return <>
-    <PageHeader title="Orders" description="Search by order number, customer name, email, or phone. Choose a fulfillment stage to work through its queue." />
-    <Tabs panelId="Fulfillment status" value={status} tabs={tabs} />
+    <PageHeader title="Orders" description="Search by order number, customer name, email, or phone. Filter by status or the date an order was placed." />
     <LoadFailure request={list} />
     <ActionFeedback notice={notice} />
     <CollectionView label="Orders" staff={staff} path={root} params={params} columns={orderColumns} getName={orderName}
       calendarDate={(order) => order.placedAt} getHref={(order) => root + '/' + encodeURIComponent(order.orderNumber)}
       rows={list.data?.orders.map((order) => ({ ...order, id: order.orderNumber }))}
-      error={list.error} busy={list.refreshing} paging={{ hasMore: list.data?.hasMore }} pageExport filterAction="Search"
-      emptyAction={status && <Link href={href('')} className="text-sm font-semibold underline">View all orders</Link>}
-      renderActions={editable ? (order) => canStaffCancel(order.status) && !list.refreshing && !list.error && <ActionMenu label={`Actions for ${order.orderNumber}`}>
-        <MenuItem onSelect={() => openTransition(order, nextOrderStatus[order.status])}>{orderStatusAction[nextOrderStatus[order.status]]}</MenuItem>
-        <MenuItem danger onSelect={() => openTransition(order, 'cancelled')}>Cancel order</MenuItem>
-      </ActionMenu> : undefined}
+      error={list.error} busy={list.refreshing} paging={{ hasMore: list.data?.hasMore }} pageExport
+      toolbar={<>
+        <DateRangeFilter from={from} to={to} onChange={update} />
+        <StatusFilter status={status} newOrderCount={newOrderCount} onChange={(next) => update({ status: next })} />
+      </>}
+      emptyAction={filtered && <Button type="button" size="sm" onClick={() => update({ status: '', from: '', to: '' })}>Clear filters</Button>}
+      renderActions={(order, href) => <ActionMenu label={`Actions for ${order.orderNumber}`}>
+        <MenuItem icon={Eye} onSelect={() => navigate(href)}>View order</MenuItem>
+        {editable && canStaffCancel(order.status) && !list.refreshing && !list.error && <>
+          <MenuSeparator />
+          <MenuItem onSelect={() => openTransition(order, nextOrderStatus[order.status])}>{orderStatusAction[nextOrderStatus[order.status]]}</MenuItem>
+          <MenuItem danger onSelect={() => openTransition(order, 'cancelled')}>Cancel order</MenuItem>
+        </>}
+      </ActionMenu>}
       renderCard={(order) => <div className="grid gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <OrderStatusBadge status={order.status} /><span className="font-bold tabular-nums">{formatRupees(order.totalPaise)}</span>

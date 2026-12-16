@@ -32,7 +32,7 @@ export function BlogPage({ staff, detail, searchParams, pendingComments }) {
 }
 
 function BlogPosts({ staff, detail, editable, searchParams, pendingComments }) {
-  const query = useAdminQuery(`${root}/categories`, 'Blog categories');
+  const query = useAdminQuery(`${root}/categories`);
   const categories = query.data?.categories;
   const error = query.error?.message;
   const setCategories = (update) => setAdminData(`${root}/categories`, (current) => ({ categories: update(current?.categories ?? []) }));

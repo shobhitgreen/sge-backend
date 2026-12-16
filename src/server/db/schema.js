@@ -201,6 +201,7 @@ export const customers = pgTable('customers', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex('customers_email_unique').on(table.email),
+  index('customers_created_at_index').on(table.createdAt),
 ]);
 
 export const commentStatus = pgEnum('blog_comment_status', commentStatuses);
@@ -325,6 +326,8 @@ export const orders = pgTable('orders', {
   uniqueIndex('orders_number_unique').on(table.orderNumber),
   uniqueIndex('orders_customer_checkout_request_unique').on(table.customerId, table.checkoutRequestId),
   index('orders_customer_placed_at_index').on(table.customerId, table.placedAt),
+  index('orders_placed_at_index').on(table.placedAt),
+  index('orders_status_placed_at_index').on(table.status, table.placedAt),
   check('orders_positive_total', sql`${table.totalPaise} > 0`),
 ]);
 
@@ -339,6 +342,8 @@ export const orderStatusHistory = pgTable('order_status_history', {
   changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index('order_status_history_order_id_index').on(table.orderId, table.id),
+  index('order_status_history_changed_at_index').on(table.changedAt),
+  index('order_status_history_status_changed_at_index').on(table.status, table.changedAt),
   check('order_status_history_actor_type', sql`${table.actorType} in ('customer', 'staff')`),
 ]);
 

@@ -44,7 +44,7 @@ function websiteMessage(done, website) {
  * @param {{ listName: string, itemName: string }} names
  */
 export function usePublishableList(path, { listName, itemName }) {
-  const query = useAdminQuery(path, 'usePublishableList');
+  const query = useAdminQuery(path);
   const items = query.data?.[listName] ?? null;
   const loadError = query.error?.message;
   const [message, setMessage] = useState({});
@@ -169,7 +169,7 @@ export function permanentProductRemovalWarning(name) {
   return `Delete ${name} permanently? The slug and SKU can be imported again. Orders already placed keep their saved product name. This can't be undone.`;
 }
 
-export function PublishingControls({ list, index, name, onEdit, onDuplicate, menuOnly = false, archive = false }) {
+export function PublishingControls({ list, index, name, onEdit, onDuplicate, menuOnly = false, archive = false, canRemove = true }) {
   const { id, status } = list.items[index];
   const { pending } = list;
   return (
@@ -183,22 +183,22 @@ export function PublishingControls({ list, index, name, onEdit, onDuplicate, men
         <MenuItem icon={ArrowUp} keepOpen disabled={pending || index === 0} onSelect={() => list.move(index, -1)}>Move up</MenuItem>
         <MenuItem icon={ArrowDown} keepOpen disabled={pending || index === list.items.length - 1} onSelect={() => list.move(index, 1)}>Move down</MenuItem>
         {['published', 'changed'].includes(status) && <MenuItem icon={EyeOff} disabled={pending} onSelect={() => list.unpublish(id)}>Hide from website</MenuItem>}
-        <MenuSeparator />
+        {(archive || canRemove) && <MenuSeparator />}
         {archive && <MenuItem icon={EyeOff} danger disabled={pending || status === 'archived'} onSelect={() => {
           if (window.confirm(`Archive ${name} and hide it from the website?`)) list.archive(id);
         }}>Archive</MenuItem>}
-        <MenuItem icon={Trash2} danger disabled={pending} onSelect={() => list.remove(id, name, false, archive ? permanentProductRemovalWarning(name) : undefined)}>{archive ? 'Delete permanently' : 'Remove'}</MenuItem>
+        {canRemove && <MenuItem icon={Trash2} danger disabled={pending} onSelect={() => list.remove(id, name, false, archive ? permanentProductRemovalWarning(name) : undefined)}>{archive ? 'Delete permanently' : 'Remove'}</MenuItem>}
       </ActionMenu>
     </>
   );
 }
 
-export function publishingBulkActions(list, archive = false) {
+export function publishingBulkActions(list, archive = false, canRemove = true) {
   const actions = [
     { id: 'publish', label: 'Publish', accepts: ({ status }) => status !== 'published' },
     { id: 'unpublish', label: 'Unpublish', accepts: ({ status }) => ['published', 'changed'].includes(status) },
     ...(archive ? [{ id: 'archive', label: 'Archive', accepts: ({ status }) => status !== 'archived' }] : []),
-    { id: 'delete', label: archive ? 'Delete permanently' : 'Delete', danger: true },
+    ...(canRemove ? [{ id: 'delete', label: archive ? 'Delete permanently' : 'Delete', danger: true }] : []),
   ];
   return actions.map((action) => ({ ...action, run: (rows) => list.bulk(action.accepts ? rows.filter(action.accepts) : rows, action.id) }));
 }

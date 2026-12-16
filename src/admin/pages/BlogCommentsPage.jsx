@@ -17,7 +17,7 @@ export function BlogCommentsPage({ status }) {
   const [mutationError, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const query = useAdminQuery(`${root}?status=${status}&page=${page}`, 'Comment moderation');
+  const query = useAdminQuery(`${root}?status=${status}&page=${page}`);
   const result = query.data;
   const error = mutationError || query.error?.message;
   const refreshing = query.isFetching;

@@ -42,9 +42,9 @@ export function SettingsPage() {
       <section className="max-w-md rounded-md border border-border bg-panel p-6">
         <h2 className="text-lg font-bold">Change your password</h2>
         <form className="mt-5 grid gap-4" onSubmit={submit} noValidate>
-          <Field label="Current password" name="currentPassword" type="password" autoComplete="current-password" required error={errors.currentPassword} />
-          <Field label="New password" name="newPassword" type="password" autoComplete="new-password" minLength={12} required error={errors.newPassword} />
-          <Field label="Repeat new password" name="confirmPassword" type="password" autoComplete="new-password" required error={errors.confirmPassword} />
+          <Field label="Current password" name="currentPassword" type="password" passwordToggle autoComplete="current-password" required error={errors.currentPassword} />
+          <Field label="New password" name="newPassword" type="password" passwordToggle autoComplete="new-password" minLength={12} required error={errors.newPassword} />
+          <Field label="Repeat new password" name="confirmPassword" type="password" passwordToggle autoComplete="new-password" required error={errors.confirmPassword} />
           <FormAlert>{errors.form}</FormAlert>
           <FormSuccess>{changed && 'Your password has been changed.'}</FormSuccess>
           <Button type="submit" variant="primary" disabled={pending}>{pending ? 'Saving…' : 'Change password'}</Button>

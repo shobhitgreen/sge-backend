@@ -71,7 +71,6 @@ export function OrderStatusDialog({ order, target, onClose, onRefresh, onDone })
         requestAnimationFrame(() => failureMessage.current?.focus());
       } else if (failure.status === 409) {
         onRefresh();
-        onStatusSaved?.();
         onDone(failure.message, true);
       } else {
         setReasonError(failure.fields?.reason ?? '');

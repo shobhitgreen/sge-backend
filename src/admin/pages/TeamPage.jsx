@@ -38,7 +38,7 @@ export function TeamPage({ staff, searchParams }) {
       {id ? <Link href={href()} className="text-sm font-semibold underline">Back to Team</Link>
         : editable && list.items && <Button type="button" variant="primary" onClick={() => navigate(href('new'))}><UserPlus size={16} aria-hidden="true" />Add Team Member</Button>}
     </PageHeader>
-    {!id ? <PublishableView list={list} label="Team" staff={staff} editable={editable} path={path} params={searchParams}
+    {!id ? <PublishableView list={list} label="Team" staff={staff} editable={editable} canRemove={staff.isSuperAdmin} path={path} params={searchParams}
       getName={({ draft }) => draft.name} getHref={({ id }) => queryHref(path, { record: id })} getImage={({ draft }) => draft.image}
       extraColumns={[{ key: 'role', label: 'Role', value: ({ draft }) => draft.role }]} renderDetails={({ draft }) => <p className="text-sm text-muted">{draft.role}</p>} onDuplicate={({ id }) => navigate(href('new', id))} />
       : <PublishingMessages list={list} />}

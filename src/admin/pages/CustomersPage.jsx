@@ -15,7 +15,7 @@ const endpoint = '/admin/customers';
 const dateFormat = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
 function useCustomerRequest(path, id) {
-  const query = useAdminQuery(path, id ? 'Customer details' : 'Customer directory', id ? {
+  const query = useAdminQuery(path, id ? {
     refetchOnMount: 'always',
     placeholderData: () => {
       const summary = matchingAdminData(endpoint).flatMap(({ customers = [] }) => customers).find((record) => record.id === id);

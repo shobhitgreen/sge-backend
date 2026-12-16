@@ -26,7 +26,7 @@ const placeGroups = [
 export function FaqsPage({ staff, detail, searchParams }) {
   const editable = canEdit(staff, 'faqs');
   const pickerId = useId();
-  const query = useAdminQuery('/admin/faqs/places', 'FAQ places');
+  const query = useAdminQuery('/admin/faqs/places');
   const places = query.data?.places;
   const loadError = query.error?.message;
 

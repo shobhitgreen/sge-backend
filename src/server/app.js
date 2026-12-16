@@ -107,6 +107,13 @@ export function createApp({ database, config, mailer = createMailer(config.email
   app.use('/api/admin/seo', staffSeoRoutes(seo));
   app.use('/api/admin/blog/comments', staffBlogCommentRoutes(blogComments));
   app.use('/api/admin/blog', blogRoutes(content.blog));
+  // Hiding a Team Member needs edit Permission. Deleting one is permanent, so only the Super Admin can do it.
+  app.use('/api/admin/team', (request, response, next) => {
+    if (request.method === 'DELETE' && !response.locals.staff.isSuperAdmin) {
+      throw new HttpError(403, 'super-admin-only', 'Only the Super Admin can delete a Team Member. Hide them from the website instead.');
+    }
+    next();
+  });
   app.use('/api/admin/team', publishableRoutes({
     listFor: () => content.teamMembers,
     itemName: 'teamMember',

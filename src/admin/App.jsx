@@ -47,7 +47,7 @@ function AuthenticatedAdmin({ address }) {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    api('/admin/auth/me', { caller: 'Staff session' })
+    api('/admin/auth/me')
       .then(({ staff }) => { if (active) setSession({ status: 'signed-in', staff }); })
       .catch((error) => {
         if (active) setSession({ status: error.status === 401 ? 'signed-out' : 'unavailable' });

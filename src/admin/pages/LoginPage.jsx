@@ -37,7 +37,7 @@ export function LoginPage({ onSignedIn }) {
         <h1 className="text-3xl font-bold">Log in</h1>
         <p className="text-sm text-muted">Use the email and password set up for your account.</p>
         <Field label="Email" name="email" type="email" autoComplete="username" required error={errors.email} />
-        <Field label="Password" name="password" type="password" autoComplete="current-password" required error={errors.password} />
+        <Field label="Password" name="password" type="password" passwordToggle autoComplete="current-password" required error={errors.password} />
         <FormAlert>{errors.form}</FormAlert>
         <Button type="submit" variant="primary" disabled={pending}>{pending ? 'Logging in…' : 'Log in'}</Button>
       </form>

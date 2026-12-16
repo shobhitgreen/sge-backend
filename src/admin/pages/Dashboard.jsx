@@ -1,299 +1,203 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpRight, ListFilter, RefreshCw } from 'lucide-react';
+import { MotionConfig } from 'motion/react';
+import { ArrowUpRight, Inbox, IndianRupee, PackageCheck, ReceiptText, RefreshCw, ShoppingBag, UserPlus } from 'lucide-react';
 import { PageHeader } from '@/components/AdminLayout.jsx';
+import { BarList, Donut, MiniBars, TrendChart } from '@/components/dashboard/charts.jsx';
+import { ActivityFeed, CardScroller, KpiCard, KpiSkeleton, LiveStatus, Panel, PanelEmpty, PanelError, PanelSkeleton, RangeToggle, StockSummary } from '@/components/dashboard/widgets.jsx';
+import { orderStatusName } from '@/components/OrderStatusDialog.jsx';
 import { Button, buttonVariants } from '@/components/ui/button.jsx';
-import { ExpandableList } from '@/components/ui/expandable-list.jsx';
-import { EmptyState, Skeleton } from '@/components/ui/admin-primitives.jsx';
-import { productPacks } from '@/components/ProductInventory.jsx';
-import { FormAlert, FormSuccess } from '@/components/ui/form-alert.jsx';
-import { StateLabel } from '@/components/ui/state.jsx';
-import { api } from '@/lib/api';
-import { setAdminData } from '@/lib/admin-cache.js';
+import { EmptyState } from '@/components/ui/admin-primitives.jsx';
 import { useAdminQuery } from '@/lib/admin-query.js';
-import { isWaitingToPublish } from '@/lib/admin-records.js';
-import { canEdit, canView } from '@/lib/areas';
+import { canView } from '@/lib/areas';
+import { compactPaise, dashboardRanges, duration, formatCount, useLiveQuery, useNow, wholePaise } from '@/lib/dashboard.js';
 import { Link } from '@/lib/route.jsx';
-import { statuses } from '@/components/publishing.jsx';
-import { formatRupees } from '../../server/products/prices.js';
+import { cn } from '@/lib/utils';
 
-const stations = [
-  { id: 'products', label: 'Products', path: '/admin/products', listName: 'products', itemName: 'product', nameOf: (item) => item.draft.name },
-  { id: 'projects', label: 'Projects', path: '/admin/projects', listName: 'projects', itemName: 'project', nameOf: (item) => item.draft.title },
-  { id: 'team', label: 'Team', path: '/admin/team', listName: 'teamMembers', itemName: 'teamMember', nameOf: (item) => item.draft.name },
-];
+const statusColours = {
+  placed: 'var(--ochre)', confirmed: 'var(--chart-confirmed)', shipped: 'var(--chart-shipped)',
+  delivered: 'var(--chart-delivered)', cancelled: 'var(--signal)',
+};
+const rangePhrase = { today: 'today', '7d': 'in the last 7 days', '30d': 'in the last 30 days' };
+const waitingLabels = { products: 'Products', projects: 'Projects', team: 'Team', blog: 'Blog posts', faqs: 'FAQs', gallery: 'Albums' };
+const activityAreas = ['orders', 'enquiries', 'customers', 'products', 'blog'];
 
-/** Loads one publishable list when this Staff member may see it. */
-function useList(staff, station) {
-  const allowed = canView(staff, station.id);
-  const query = useAdminQuery(station.path, 'Home publishing and stock', { enabled: allowed, staleTime: 60_000 });
-  const items = allowed ? query.data?.[station.listName] ?? null : null;
-  const setItems = (update) => setAdminData(station.path, (current) => ({
-    ...current, [station.listName]: update(current?.[station.listName] ?? []),
-  }));
-  return { allowed, items, error: query.error?.message, setItems, refresh: query.refetch, updatedAt: query.dataUpdatedAt };
-}
-
-const stockGroups = [
-  ['Out of stock', 'signal', (pack) => !pack.available],
-  ['Low stock', 'waiting', (pack) => pack.label === 'Low stock'],
-  ['Backorder', 'waiting', (pack) => pack.label === 'Backorder'],
-  ['In stock', 'live', (pack) => pack.label === 'In stock'],
-  ['Unknown', 'idle', () => true],
-];
-
-const homeWidgets = [['publishing', 'Publishing overview'], ['stock', 'Live stock'], ['drafts', 'Waiting to publish'],
-  ['seo', 'Pages with missing SEO'], ['orders', 'Recently viewed order list']];
-
-function useWidgets(staff) {
-  const key = `sge.admin.home.widgets.${staff.id ?? staff.email}`;
-  const [preferences, setPreferences] = useState(() => {
+/** The chosen range is remembered per Staff member in this browser. */
+function useRange(staff) {
+  const key = `sge.admin.home.range.${staff.id ?? staff.email}`;
+  const [range, setRange] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(key));
-      return { order: [...new Set([...(saved?.order ?? []), ...homeWidgets.map(([id]) => id)])].filter((id) => homeWidgets.some(([value]) => value === id)), hidden: saved?.hidden ?? [] };
-    } catch { return { order: homeWidgets.map(([id]) => id), hidden: [] }; }
+      const saved = localStorage.getItem(key);
+      return dashboardRanges.some(({ id }) => id === saved) ? saved : '7d';
+    } catch { return '7d'; }
   });
-  function save(next) {
-    setPreferences(next);
-    try { localStorage.setItem(key, JSON.stringify(next)); }
-    catch { /* Preferences still apply to the current visit. */ }
-  }
-  return [preferences, save];
+  return [range, (next) => {
+    setRange(next);
+    try { localStorage.setItem(key, next); }
+    catch { /* The range still applies to this visit. */ }
+  }];
 }
-
-const homeTime = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
 
 export function Dashboard({ staff, notices }) {
-  const lists = {
-    products: useList(staff, stations[0]),
-    projects: useList(staff, stations[1]),
-    team: useList(staff, stations[2]),
-  };
-  const seo = useAdminQuery('/admin/seo', 'Home cached SEO', { enabled: false });
-  const orders = useAdminQuery('/admin/orders', 'Home cached orders', { enabled: false });
-  const [widgets, saveWidgets] = useWidgets(staff);
-  const visible = stations.filter(({ id }) => lists[id].allowed);
-  const waiting = visible.flatMap((station) => (lists[station.id].items ?? [])
-    .filter(isWaitingToPublish).map((item) => ({ station, item })));
-  const stock = (lists.products.items ?? []).map((product) => {
-    const packs = productPacks(product);
-    const severity = stockGroups.findIndex(([, , matches]) => packs.some(matches));
-    return {
-      product, severity: severity === -1 ? stockGroups.length - 1 : severity,
-      lowestQuantity: Math.min(...packs.flatMap(({ stock }) => stock ? [stock.quantity] : [])),
-    };
-  }).sort((a, b) => a.severity - b.severity || a.lowestQuantity - b.lowestQuantity || a.product.draft.name.localeCompare(b.product.draft.name));
-  const countStock = (severity) => stock.filter((row) => row.severity === severity).length;
-  const missingSeo = canView(staff, 'seo') ? (seo.data?.pages ?? []).filter(({ key, draft }) => key !== 'defaults' && (!draft.title?.trim() || !draft.description?.trim())) : [];
-  const recentOrders = canView(staff, 'orders') ? orders.data?.orders ?? [] : [];
-  const preference = `sge.admin.home.list.${staff.id ?? staff.email}`;
-  const updatedAt = Math.max(notices.updatedAt, ...Object.values(lists).map((list) => list.updatedAt));
-  const actions = [['blog', 'New blog post', '/admin/blogs/new'], ['products', 'Add product', '/admin/products/new'],
-    ['projects', 'New project', '/admin/projects/new']].filter(([area]) => canEdit(staff, area));
+  const [range, setRange] = useRange(staff);
+  const [metric, setMetric] = useState('value');
+  const now = useNow(10_000);
+  const ordersAllowed = canView(staff, 'orders');
+  const overview = useLiveQuery(`/admin/dashboard/overview?range=${range}`);
+  const activity = useLiveQuery('/admin/dashboard/activity', { enabled: activityAreas.some((area) => canView(staff, area)) });
+  const seo = useAdminQuery('/admin/seo', { enabled: canView(staff, 'seo'), staleTime: 5 * 60_000 });
+
+  const data = overview.data?.range === range ? overview.data : null;
+  const previousLabel = dashboardRanges.find(({ id }) => id === range).previous;
+  const missingSeo = (seo.data?.pages ?? []).filter(({ key, draft }) => key !== 'defaults' && (!draft.title?.trim() || !draft.description?.trim())).length;
+  const waiting = Object.entries(overview.data?.waiting ?? {}).filter(([, count]) => count > 0);
+  const stockAttention = overview.data?.stock ? ['out', 'marked-out', 'backorder', 'low'].reduce((total, state) => total + overview.data.stock.packs[state], 0) : null;
+  const moderation = overview.data?.moderation;
   const attention = [
     ...notices.queues,
-    ...(visible.length ? [{ id: 'drafts', title: 'Drafts and changes', href: widgets.hidden.includes('drafts') ? '#home-widgets' : '#home-drafts', count: waiting.length }] : []),
-    ...(lists.products.allowed ? [{ id: 'stock', title: 'Low-stock products', href: '/admin/products?stock=low',
-      count: stock.filter(({ product }) => productPacks(product).some(({ label }) => label === 'Low stock')).length }] : []),
-    ...(canView(staff, 'seo') && seo.data ? [{ id: 'seo', title: 'Pages with missing SEO', href: '/admin/seo?quality=missing', count: missingSeo.length }] : []),
+    ...(moderation?.pendingReviews != null ? [{ id: 'reviews', title: 'Reviews awaiting approval', href: '/admin/products/reviews/pending', count: moderation.pendingReviews }] : []),
+    ...(stockAttention != null ? [{ id: 'stock', title: 'Packs low or out of stock', href: '/admin/products?stock=low', count: stockAttention }] : []),
+    ...(overview.data?.waiting ? [{ id: 'drafts', title: 'Drafts and changes to publish', href: '#home-waiting', count: waiting.reduce((total, [, count]) => total + count, 0) }] : []),
+    ...(canView(staff, 'seo') && seo.data ? [{ id: 'seo', title: 'Pages missing SEO text', href: '/admin/seo?quality=missing', count: missingSeo }] : []),
   ];
-  const panels = {
-    publishing: visible.length > 0 && <Widget title="Publishing overview" id="home-publishing">
-      <ul className="grid gap-3 px-4 pb-4 sm:grid-cols-3">
-        {visible.map((station) => {
-          const list = lists[station.id];
-          const active = list.items?.filter(({ status }) => status !== 'archived') ?? [];
-          const staged = active.filter(isWaitingToPublish).length;
-          return <li key={station.id} className="rounded-md bg-background p-3">
-            <Link href={station.path} className="font-semibold hover:underline">{station.label}</Link>
-            {list.error ? <p className="text-xs text-signal">Could not load</p> : list.items ? <>
-              <p className="mt-1 text-lg font-bold tabular-nums">{active.length}</p>
-              <p className="text-xs text-muted">{staged} waiting to publish</p>
-              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-cylinder-wash" aria-hidden="true">
-                <div className="h-full bg-ochre" style={{ width: (active.length ? staged / active.length * 100 : 0) + '%' }} />
-              </div>
-            </> : <p className="text-xs text-muted" role="status">Loading…</p>}
-          </li>;
-        })}
-      </ul>
-    </Widget>,
-    stock: lists.products.allowed && <Widget title="Live stock" id="home-stock" action={<Link href={countStock(1) ? '/admin/products?stock=low' : '/admin/products'} className={buttonVariants({ size: 'sm', variant: 'ghost' })}>View in Products <ArrowUpRight size={14} aria-hidden="true" /></Link>}>
-      {lists.products.error ? <FormAlert>{lists.products.error}</FormAlert> : !lists.products.items ? <div className="p-4"><Skeleton label="Loading stock…" /></div> : <>
-        <div className="flex flex-wrap gap-2 px-4 pb-3">
-          {stockGroups.map(([label, tone], index) => <StateLabel key={label} tone={tone}>{label} · {countStock(index)}</StateLabel>)}
-        </div>
-        <ExpandableList items={stock} totalLabel="products" emptyState="No products to show." storageKey={preference + '.stock'}
-          searchable={({ product }) => [product.draft.name, product.draft.sku, ...product.draft.packSizes.map(({ sku }) => sku)].filter(Boolean).join(' ')}
-          renderRow={({ product, severity, lowestQuantity }) => <li key={product.id} className="px-4 py-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Link href={`/admin/products/${product.id}`} className="text-sm font-semibold hover:underline">{product.draft.name}</Link>
-              <StateLabel tone={stockGroups[severity][1]}>{stockGroups[severity][0]}</StateLabel>
-            </div>
-            <p className="flex flex-wrap gap-x-2 text-xs text-muted">
-              {product.draft.sku && <span className="font-mono">{product.draft.sku}</span>}
-              {Number.isFinite(lowestQuantity) && <span>Lowest tracked pack: {lowestQuantity}</span>}
-            </p>
-            {product.draft.packSizes.length > 0 && <details className="mt-1">
-              <summary className="cursor-pointer text-xs font-semibold text-muted">Pack stock controls</summary>
-              <ul className="mt-1 divide-y divide-border">
-                {product.draft.packSizes.map((pack) => <StockRow key={pack.id} staff={staff} product={product} pack={pack} list={lists.products} />)}
-              </ul>
-            </details>}
-          </li>} />
-      </>}
-    </Widget>,
-    drafts: visible.length > 0 && <Widget title="Waiting to publish" id="home-drafts">
-      <ExpandableList items={waiting} totalLabel="drafts and changes" storageKey={preference + '.drafts'}
-        emptyState="Nothing is waiting to publish." searchable={({ station, item }) => station.nameOf(item)}
-        renderRow={({ station, item }) => <WaitingRow key={`${station.id}-${item.id}`} staff={staff} station={station} item={item} list={lists[station.id]} />} />
-    </Widget>,
-    seo: canView(staff, 'seo') && seo.data && <Widget title="Pages with missing SEO" id="home-seo"
-      action={<Link href="/admin/seo?quality=missing" className="text-sm font-semibold underline">View SEO</Link>}>
-      <ExpandableList items={missingSeo} totalLabel="pages" storageKey={preference + '.seo'}
-        emptyState="All pages have a title and description override."
-        renderRow={(page) => <li key={page.key} className="px-4 py-2"><Link href={`/admin/seo?record=${page.key}`} className="text-sm font-semibold underline">{page.path}</Link></li>} />
-    </Widget>,
-    orders: recentOrders.length > 0 && <Widget title="Recent orders" id="home-orders" action={<Link href="/admin/orders" className="text-sm font-semibold underline">View orders</Link>}>
-      <ExpandableList items={recentOrders} totalLabel="cached orders" storageKey={preference + '.orders'}
-        renderRow={(order) => <li key={order.orderNumber} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
-          <Link href={`/admin/orders/${order.orderNumber}`} className="font-mono font-semibold underline">{order.orderNumber}</Link>
-          <span className="text-muted">{order.customer.name}</span><span className="tabular-nums">{formatRupees(order.totalPaise)}</span>
-        </li>} />
-    </Widget>,
-  };
-  return <>
-    <PageHeader title={`Welcome, ${staff.name}`} description={updatedAt ? <>Last updated <time dateTime={new Date(updatedAt).toISOString()}>{homeTime.format(updatedAt)} IST</time></> : 'Website and store overview'}>
-      <Button type="button" size="sm" disabled={notices.pending} onClick={() => {
-        notices.refresh();
-        if (lists.team.allowed) void lists.team.refresh();
-      }}><RefreshCw size={15} aria-hidden="true" />Refresh</Button>
+  const failed = Boolean(overview.error) && !overview.isFetching;
+
+  function refresh() {
+    void overview.refetch();
+    void activity.refetch();
+    notices.refresh();
+  }
+
+  if (!activityAreas.some((area) => canView(staff, area)) && !overview.data?.waiting && !canView(staff, 'seo')) {
+    return <>
+      <PageHeader title={`Welcome, ${staff.name}`} description="Website and store overview" />
+      <EmptyState title="No dashboard data available" description="Ask your Super Admin for access to Orders, Products, Customers, Enquiries or Blog." />
+    </>;
+  }
+
+  return <MotionConfig reducedMotion="user">
+    <PageHeader title={`Welcome, ${staff.name}`} description={<LiveStatus updatedAt={overview.dataUpdatedAt} failed={failed} fetching={overview.isFetching} now={now} />}>
+      <RangeToggle value={range} onChange={setRange} />
+      <Button type="button" size="sm" disabled={overview.isFetching} onClick={refresh}>
+        <RefreshCw size={15} aria-hidden="true" className={cn(overview.isFetching && 'animate-spin')} />Refresh
+      </Button>
     </PageHeader>
-    {actions.length > 0 && <div className="mb-4 flex flex-wrap gap-2" aria-label="Quick actions">
-      {actions.map(([area, label, href]) => <Link key={area} href={href} className={buttonVariants({ size: 'sm' })}>{label}</Link>)}
+    {overview.error && !overview.data && <div className="mb-4"><PanelError error={overview.error} onRetry={() => void overview.refetch()} /></div>}
+
+    <KpiRow data={data} loading={!data && !overview.error} range={range} previousLabel={previousLabel} />
+
+    {(overview.data?.orders || !overview.data) && ordersAllowed && <div className="mt-4 grid gap-4 xl:grid-cols-3">
+      <Panel id="home-trend" className="xl:col-span-2" title={metric === 'value' ? 'Order value' : 'Orders placed'}
+        description={`Per ${range === 'today' ? 'hour' : 'day'}, India time. Cancelled orders are left out of value.`}
+        action={<div role="radiogroup" aria-label="Chart measure" className="flex gap-1">
+          {[['value', 'Value'], ['orders', 'Orders']].map(([id, label]) => <Button key={id} type="button" size="sm" role="radio" aria-checked={metric === id}
+            variant={metric === id ? 'primary' : 'ghost'} onClick={() => setMetric(id)}>{label}</Button>)}
+        </div>}>
+        {!data ? <PanelSkeleton height="h-56" label="Loading order trend…" />
+          : data.orders.orders.current === 0 ? <PanelEmpty title={`No orders ${rangePhrase[range]}`}>The chart fills in as customers place orders on the website.</PanelEmpty>
+          : <div className="px-2 pb-3 sm:px-4">
+            <TrendChart range={range} label={metric === 'value' ? 'Order value' : 'Orders placed'} whole={metric === 'orders'}
+              points={data.orders.series.map(({ bucket, orders, valuePaise }) => ({ bucket, value: metric === 'value' ? valuePaise : orders }))}
+              format={metric === 'value' ? wholePaise : (value) => `${formatCount(value)} ${value === 1 ? 'order' : 'orders'}`}
+              axisFormat={metric === 'value' ? compactPaise : formatCount} />
+          </div>}
+      </Panel>
+      <Panel id="home-status" title="Order status" description={`Orders placed ${rangePhrase[range]}, by where they are now`}>
+        {!data ? <PanelSkeleton label="Loading order status…" />
+          : data.orders.orders.current === 0 ? <PanelEmpty title={`No orders ${rangePhrase[range]}`} />
+          : <div className="px-4 pb-4">
+            <Donut label="Orders by status" total={data.orders.orders.current} centre="orders"
+              segments={Object.keys(statusColours).map((status) => ({ id: status, label: orderStatusName[status], value: data.orders.statuses[status] ?? 0, colour: statusColours[status] }))} />
+          </div>}
+      </Panel>
     </div>}
-    {notices.queueError && <FormAlert>Work queue totals could not be loaded. Use Refresh to retry.</FormAlert>}
-    {attention.length > 0 && <Widget title="Needs attention" id="home-attention">
-      <ul className="grid gap-2 px-4 pb-4 sm:grid-cols-2 xl:grid-cols-3">
-        {attention.map(({ id, title, href, count }) => <li key={id}>
-          <LinkOrAnchor href={href} className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2.5 text-sm hover:border-border-strong">
-            <span className="font-semibold">{title}</span><span className="font-mono tabular-nums text-muted">{count ?? '—'}</span>
-          </LinkOrAnchor>
-        </li>)}
-      </ul>
-    </Widget>}
-    <details id="home-widgets" className="my-4 scroll-mt-18 rounded-md border border-border bg-panel">
-      <summary className="flex min-h-10 cursor-pointer items-center gap-2 px-3 text-sm font-semibold"><ListFilter size={15} aria-hidden="true" />Customize dashboard</summary>
-      <ul className="divide-y divide-border border-t border-border">
-        {widgets.order.filter((id) => panels[id]).map((id, index, list) => {
-          const title = homeWidgets.find(([key]) => key === id)[1];
-          function move(offset) {
-            const order = [...widgets.order];
-            const from = order.indexOf(id), to = order.indexOf(list[index + offset]);
-            [order[from], order[to]] = [order[to], order[from]];
-            saveWidgets({ ...widgets, order });
-          }
-          return <li key={id} className="flex items-center justify-between gap-2 px-3 py-1">
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!widgets.hidden.includes(id)} onChange={(event) => {
-              saveWidgets({ ...widgets, hidden: event.target.checked ? widgets.hidden.filter((value) => value !== id) : [...widgets.hidden, id] });
-            }} />{title}</label>
-            <div className="flex">
-              <Button type="button" variant="ghost" size="icon" disabled={!index} aria-label={`Move ${title} up`} onClick={() => move(-1)}><ArrowUp size={15} aria-hidden="true" /></Button>
-              <Button type="button" variant="ghost" size="icon" disabled={index === list.length - 1} aria-label={`Move ${title} down`} onClick={() => move(1)}><ArrowDown size={15} aria-hidden="true" /></Button>
-            </div>
-          </li>;
-        })}
-      </ul>
-    </details>
-    <div className="grid items-start gap-4 lg:grid-cols-2">
-      {widgets.order.filter((id) => !widgets.hidden.includes(id) && panels[id]).map((id) => <div key={id} className={id === 'publishing' ? 'lg:col-span-2' : 'min-w-0'}>{panels[id]}</div>)}
+
+    <div className="mt-4 grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+      {ordersAllowed && <Panel id="home-products" title="Top products" description={`By units ordered ${rangePhrase[range]}, cancelled orders left out`}>
+        {!data?.orders ? <PanelSkeleton label="Loading top products…" />
+          : data.orders.topProducts.length === 0 ? <PanelEmpty title="No products ordered yet">Best sellers show here once orders come in.</PanelEmpty>
+          : <div className="px-4 pb-4"><BarList label="Top products by units ordered" rows={data.orders.topProducts.map((product) => ({
+            id: product.productId, value: product.quantity, display: `${formatCount(product.quantity)} ${product.quantity === 1 ? 'unit' : 'units'}`,
+            label: <Link href={`/admin/products/${product.productId}`} title={product.name} className="hover:underline">{product.name}</Link>, detail: wholePaise(product.valuePaise),
+          }))} /></div>}
+      </Panel>}
+      {canView(staff, 'enquiries') && <Panel id="home-enquiries" title="Enquiries" description={`Received ${rangePhrase[range]}`}
+        action={<Link href="/admin/enquiries?status=Unread" className={buttonVariants({ size: 'sm', variant: 'ghost' })}>Inbox <ArrowUpRight size={14} aria-hidden="true" /></Link>}>
+        {!data?.enquiries ? <PanelSkeleton label="Loading enquiries…" /> : <div className="grid gap-4 px-4 pb-4">
+          <MiniBars label="Enquiries received" range={range} points={data.enquiries.series} />
+          <dl className="grid grid-cols-2 gap-3 text-sm">
+            <Stat label="Open" value={formatCount(data.enquiries.open)} hint={`${formatCount(data.enquiries.unread)} unread`} />
+            <Stat label="Received" value={formatCount(data.enquiries.received.current)} hint={`${formatCount(data.enquiries.received.previous)} ${previousLabel}`} />
+            <Stat label="Median time to open" value={duration(data.enquiries.medianReadMinutes) ?? '—'} hint={data.enquiries.medianReadMinutes == null ? 'None opened yet' : null} />
+            <Stat label="Median time to handle" value={duration(data.enquiries.medianHandleMinutes) ?? '—'} hint={data.enquiries.medianHandleMinutes == null ? 'None handled yet' : null} />
+          </dl>
+        </div>}
+      </Panel>}
+      <Panel id="home-attention" title="Needs attention">
+        {notices.queueError && <div className="px-4 pb-2"><PanelError error={new Error('Work queue totals could not be loaded.')} onRetry={notices.refresh} /></div>}
+        {attention.length === 0 ? <PanelEmpty title="Nothing waiting" /> : <ul className="grid gap-2 px-4 pb-4">
+          {attention.map(({ id, title, href, count }) => <li key={id}>
+            <LinkOrAnchor href={href} className={cn('flex items-center justify-between gap-2 rounded-md border px-3 py-2.5 text-sm hover:border-border-strong',
+              count ? 'border-ochre/50 bg-ochre-wash/40' : 'border-border')}>
+              <span className="font-semibold">{title}</span><span className="font-mono tabular-nums text-muted">{count ?? '—'}</span>
+            </LinkOrAnchor>
+          </li>)}
+        </ul>}
+        {moderation?.approvedReviews > 0 && <p className="px-4 pb-4 text-xs text-muted">Average product rating {moderation.averageRating} of 5 from {formatCount(moderation.approvedReviews)} approved reviews.</p>}
+      </Panel>
     </div>
-    {attention.length === 0 && visible.length === 0 && <EmptyState title="No dashboard queues available" description="Ask your Super Admin if you need access to more areas." />}
-  </>;
+
+    <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
+      {canView(staff, 'products') && <Panel id="home-stock" title="Stock" description="Pack sizes of products that are not archived"
+        action={<Link href="/admin/products?stock=low" className={buttonVariants({ size: 'sm', variant: 'ghost' })}>Products <ArrowUpRight size={14} aria-hidden="true" /></Link>}>
+        {!overview.data?.stock ? <PanelSkeleton label="Loading stock…" /> : <StockSummary stock={overview.data.stock} />}
+      </Panel>}
+      {activityAreas.some((area) => canView(staff, area)) && <Panel id="home-activity" title="Recent activity" description="Newest first, from the areas you can view">
+        {activity.error && !activity.data ? <PanelError error={activity.error} onRetry={() => void activity.refetch()} />
+          : !activity.data ? <PanelSkeleton label="Loading activity…" />
+          : <ActivityFeed events={activity.data.events} now={now} />}
+      </Panel>}
+      {waiting.length > 0 && <Panel id="home-waiting" title="Waiting to publish" description="Drafts and saved changes not yet on the website">
+        <ul className="grid gap-2 px-4 pb-4 sm:grid-cols-2">
+          {waiting.map(([area, count]) => <li key={area}>
+            <Link href={area === 'blog' ? '/admin/blogs' : `/admin/${area}`} className="flex items-center justify-between rounded-md border border-border px-3 py-2.5 text-sm hover:border-border-strong">
+              <span className="font-semibold">{waitingLabels[area]}</span><span className="font-mono tabular-nums text-ochre-ink">{formatCount(count)}</span>
+            </Link>
+          </li>)}
+        </ul>
+      </Panel>}
+    </div>
+  </MotionConfig>;
 }
 
-function Widget({ id, title, action, children }) {
-  return <section id={id} aria-labelledby={id + '-title'} className="min-w-0 scroll-mt-18 overflow-hidden rounded-md border border-border bg-panel">
-    <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 px-4 py-2"><h2 id={id + '-title'} className="font-bold">{title}</h2>{action}</div>
-    {children}
-  </section>;
+function KpiRow({ data, loading, range, previousLabel }) {
+  if (loading) return <CardScroller label="Loading totals">{Array.from({ length: 4 }, (_, index) => <KpiSkeleton key={index} />)}</CardScroller>;
+  if (!data) return null;
+  const cards = [
+    ...(data.orders ? [
+      { id: 'orders', label: 'Orders', icon: ShoppingBag, comparison: data.orders.orders, format: formatCount, href: '/admin/orders' },
+      { id: 'value', label: 'Order value', icon: IndianRupee, comparison: data.orders.valuePaise, format: wholePaise,
+        detail: <span className="text-xs text-muted">Cash on delivery, not yet collected</span> },
+      { id: 'delivered', label: 'Delivered value', icon: PackageCheck, comparison: data.orders.deliveredValuePaise, format: wholePaise, href: '/admin/orders?status=delivered' },
+      { id: 'average', label: 'Average order', icon: ReceiptText, comparison: data.orders.averageValuePaise, format: wholePaise },
+    ] : []),
+    ...(data.customers ? [{ id: 'customers', label: 'New customers', icon: UserPlus, comparison: data.customers.newCustomers, format: formatCount, href: '/admin/customers' }] : []),
+    ...(data.enquiries ? [{ id: 'enquiries', label: 'Enquiries received', icon: Inbox, comparison: data.enquiries.received, format: formatCount, href: '/admin/enquiries',
+      detail: <span className="text-xs text-muted">{formatCount(data.enquiries.open)} open now</span> }] : []),
+  ];
+  if (!cards.length) return null;
+  return <CardScroller label={`Totals ${rangePhrase[range]}`}>
+    {cards.map(({ id, ...card }) => <KpiCard key={id + range} previousLabel={previousLabel} {...card} />)}
+  </CardScroller>;
+}
+
+function Stat({ label, value, hint }) {
+  return <div className="rounded-md bg-background px-3 py-2">
+    <dt className="text-xs text-muted">{label}</dt>
+    <dd className="font-mono text-lg font-semibold tabular-nums">{value}</dd>
+    {hint && <dd className="text-xs text-muted">{hint}</dd>}
+  </div>;
 }
 
 function LinkOrAnchor({ href, ...props }) {
   return href.startsWith('#') ? <a href={href} {...props} /> : <Link href={href} {...props} />;
-}
-
-function WaitingRow({ staff, station, item, list }) {
-  const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState(null);
-  const [error, setError] = useState(null);
-  const editable = canEdit(staff, station.id);
-
-  async function publish() {
-    setPending(true);
-    setMessage(null);
-    setError(null);
-    try {
-      const body = await api(`${station.path}/${item.id}/publish`, { method: 'POST' });
-      list.setItems((current) => current.map((other) => (other.id === item.id ? body[station.itemName] : other)));
-      setMessage('Published.');
-    } catch (failure) {
-      setError(failure.message);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <li className="flex flex-wrap items-center gap-3 border-l-4 border-ochre px-5 py-3">
-      <div className="min-w-0 flex-1">
-        <p className="font-semibold">{station.nameOf(item)}</p>
-        <p className="text-sm text-muted">{station.label}. {statuses[item.status].label}.</p>
-        <FormSuccess>{message}</FormSuccess>
-        <FormAlert>{error}</FormAlert>
-      </div>
-      {editable && <Button variant="primary" size="sm" disabled={pending} onClick={publish}>{pending ? 'Publishing…' : 'Publish'}</Button>}
-    </li>
-  );
-}
-
-function StockRow({ staff, product, pack, list }) {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState(null);
-  const editable = canEdit(staff, 'products');
-
-  async function toggle(outOfStock) {
-    if (outOfStock === pack.outOfStock) return;
-    setPending(true);
-    setError(null);
-    try {
-      const body = await api(`/admin/products/${product.id}/pack-sizes/${pack.id}/stock`, { method: 'PUT', body: { outOfStock } });
-      list.setItems((current) => current.map((other) => (other.id === product.id ? body.product : other)));
-    } catch (failure) {
-      setError(failure.message);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <li className="flex flex-wrap items-center justify-between gap-3 py-3">
-      <div>
-        <p className="font-semibold">{product.draft.name}</p>
-        <p className="text-sm text-muted">{pack.label}, {formatRupees(pack.pricePaise)}</p>
-        <FormAlert>{error}</FormAlert>
-      </div>
-      {editable ? (
-        <div className="inline-flex overflow-hidden rounded border border-border-strong" role="group" aria-label={`${product.draft.name}, ${pack.label} stock`}>
-          <StockChoice pressed={!pack.outOfStock} disabled={pending} onClick={() => toggle(false)}>In stock</StockChoice>
-          <StockChoice pressed={pack.outOfStock} out disabled={pending} onClick={() => toggle(true)}>Out</StockChoice>
-        </div>
-      ) : (
-        <StateLabel tone={pack.outOfStock ? 'signal' : 'live'}>{pack.outOfStock ? 'Out of stock' : 'In stock'}</StateLabel>
-      )}
-    </li>
-  );
-}
-
-function StockChoice({ pressed, out = false, children, ...props }) {
-  const on = pressed ? (out ? 'bg-signal-wash text-signal' : 'bg-cylinder text-white') : 'bg-panel';
-  return <button type="button" aria-pressed={pressed} className={`min-h-9 px-3 text-sm font-semibold ${on}`} {...props}>{children}</button>;
 }

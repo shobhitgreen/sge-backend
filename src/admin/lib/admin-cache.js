@@ -53,8 +53,19 @@ function related(path, body) {
   return [area];
 }
 
+/** Home's live totals, board and activity feed that a write in this area can change. */
+function dashboardFeeds(path) {
+  const area = '/admin/' + path.split('/').filter(Boolean)[1];
+  if (['/admin/auth', '/admin/settings', '/admin/images', '/admin/staff'].includes(area)) return [];
+  return [
+    '/admin/dashboard/overview',
+    ...(['/admin/orders', '/admin/enquiries', '/admin/customers', '/admin/blog', '/admin/products'].includes(area) ? ['/admin/dashboard/activity'] : []),
+    ...(area === '/admin/orders' ? ['/admin/dashboard/board'] : []),
+  ];
+}
+
 export function invalidateAdminWrite(path, body) {
-  const affected = new Set(related(path, body));
+  const affected = new Set([...related(path, body), ...dashboardFeeds(path)]);
   return adminCache.invalidateQueries({ predicate: ({ queryKey }) => affected.has(queryKey[1]) });
 }
 

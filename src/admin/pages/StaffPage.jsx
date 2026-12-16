@@ -28,7 +28,7 @@ const options = ['Active', 'Deactivated'].map((label) => ({ value: label, label 
 const filters = [{ key: 'status', label: 'Status', all: 'All statuses', options, match: (member, value) => status(member) === value }];
 
 export function StaffPage({ staff, searchParams }) {
-  const query = useAdminQuery(path, 'Staff directory');
+  const query = useAdminQuery(path);
   const members = query.data?.staff;
   const loadError = query.error?.message;
   const setMembers = (update) => setAdminData(path, (current) => ({ staff: update(current?.staff ?? []) }));
@@ -85,7 +85,7 @@ function NewStaffForm({ onCreated, onCancel }) {
       <p className="text-sm text-muted">They start with no Permissions. Share the initial password with them privately; they can change it in Settings.</p>
       <Field label="Name" name="name" autoComplete="off" required error={errors.name} />
       <Field label="Email" name="email" type="email" autoComplete="off" required error={errors.email} />
-      <Field label="Initial password" name="password" type="password" autoComplete="new-password" minLength={12} required error={errors.password} />
+      <Field label="Initial password" name="password" type="password" passwordToggle autoComplete="new-password" minLength={12} required error={errors.password} />
     </EditorForm>
   );
 }
@@ -215,7 +215,7 @@ function ResetPasswordForm({ pending, error, onReset, onCancel }) {
         onReset(new FormData(event.currentTarget).get('password'));
       }}
     >
-      <Field label="New password" name="password" type="password" autoComplete="new-password" minLength={12} required error={error} />
+      <Field label="New password" name="password" type="password" passwordToggle autoComplete="new-password" minLength={12} required error={error} />
       <div className="flex gap-3">
         <Button type="submit" variant="primary" size="sm" disabled={pending}>Set new password</Button>
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>

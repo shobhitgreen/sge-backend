@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Bell, ChevronRight, CircleUserRound, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pin, Plus, Search, Settings, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button.jsx';
 import { Drawer, Modal } from '@/components/ui/overlay.jsx';
 import { BreadcrumbTitle } from '@/components/ui/admin-primitives.jsx';
 import { FormAlert } from '@/components/ui/form-alert.jsx';
 import { CommandPalette } from '@/components/CommandPalette.jsx';
+import { SidebarTooltip } from '@/components/SidebarTooltip.jsx';
 import { api } from '@/lib/api';
 import { canEdit, canEditImages } from '@/lib/areas';
 import { ActionMenu, MenuItem } from '@/components/ui/action-menu.jsx';
@@ -36,6 +37,7 @@ function usePreference(name, initial) {
 
 export function AdminLayout({ staff, route, detail, address, notices, onSignedOut, children }) {
   const [collapsed, setCollapsed] = usePreference('sge.admin.collapsed', false);
+  const sidebar = useRef(null);
   const [pins, setPins] = usePreference(`sge.admin.pins.${staff.id ?? staff.email}`, []);
   const [dark, setDark] = usePreference('sge.admin.dark', window.matchMedia('(prefers-color-scheme: dark)').matches);
   const [density, setDensity] = usePreference(`sge.admin.density.${staff.id ?? staff.email}`, 'comfortable');
@@ -92,25 +94,31 @@ export function AdminLayout({ staff, route, detail, address, notices, onSignedOu
   return (
     <div className="admin-shell min-h-dvh" data-collapsed={collapsed || undefined} data-density={density}>
       <a href="#admin-main" className="sr-only z-50 rounded bg-panel p-3 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Skip to content</a>
-      <aside className="admin-rail hidden md:flex md:flex-col" aria-label="Admin sidebar">
+      <aside ref={sidebar} id="admin-sidebar" className="admin-rail hidden md:flex md:flex-col" aria-label="Admin sidebar">
         <div className="admin-brand">
-          <Link href="/admin" className="flex min-w-0 items-center gap-2.5 rounded" aria-label="Shobhit Green Energy home">
+          <Link href="/admin" className="flex min-w-0 items-center gap-2.5 rounded" aria-label="Shobhit Green Energy home"
+            data-sidebar-tooltip={collapsed ? 'Shobhit Green Energy home' : undefined}>
             <span className="admin-monogram" aria-hidden="true">SG</span>
             {!collapsed && <span className="grid min-w-0 gap-0.5">
               <span className="truncate text-sm leading-tight font-bold">Shobhit Green Energy</span>
               <span className="text-[11px] font-semibold text-muted">{environmentLabel}</span>
             </span>}
           </Link>
-          {!collapsed && <Button type="button" variant="ghost" size="icon" aria-label="Collapse sidebar" onClick={() => setCollapsed(true)}><PanelLeftClose size={17} aria-hidden="true" /></Button>}
+          <Button type="button" variant="ghost" size="icon" className="shrink-0"
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed} aria-controls="admin-sidebar"
+            data-sidebar-tooltip={collapsed ? 'Expand sidebar' : undefined}
+            onClick={() => setCollapsed((current) => !current)}>
+            {collapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={17} aria-hidden="true" />}
+          </Button>
         </div>
-        {collapsed && <Button type="button" variant="ghost" size="icon" className="mx-auto my-1" aria-label="Expand sidebar" onClick={() => setCollapsed(false)}><PanelLeftOpen size={18} aria-hidden="true" /></Button>}
-        {liveSite && <a href={liveSite} target="_blank" rel="noreferrer" aria-label="View live site"
+        {liveSite && <a href={liveSite} target="_blank" rel="noreferrer" aria-label="View live site" data-sidebar-tooltip={collapsed ? 'View live site' : undefined}
           className="mx-2 mt-2 flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded border border-border text-xs font-semibold text-muted hover:text-ink">
           {!collapsed && 'View live site'}<ArrowUpRight size={15} aria-hidden="true" />
         </a>}
         <RailLinks {...rail} compact={collapsed} />
         <RailAccount staff={staff} compact={collapsed} onOpen={() => setOverlay('account')} />
       </aside>
+      {collapsed && <SidebarTooltip key={address} sidebar={sidebar} />}
 
       <div className="min-w-0">
         <header className="admin-topbar">
@@ -201,7 +209,7 @@ function RailLinks({ groups, pinned, route, notifications, compact = false, togg
             const pinLabel = (isPinned ? 'Unpin ' : 'Pin ') + label;
             return (
               <div key={id} className="admin-nav-row">
-                <Link href={href} onClick={onNavigate} title={compact ? label : undefined} aria-label={compact || notice ? linkLabel : undefined}
+                <Link href={href} onClick={onNavigate} data-sidebar-tooltip={compact ? linkLabel : undefined} aria-label={compact || notice ? linkLabel : undefined}
                   aria-current={route === id ? 'page' : undefined} className={cn('admin-nav-link relative', compact && 'justify-center')}>
                   <Icon size={17} className="shrink-0" aria-hidden="true" />
                   {compact && notice > 0 && <span className="absolute top-1 right-1 size-2 rounded-full bg-ochre" aria-hidden="true" />}
@@ -219,7 +227,8 @@ function RailLinks({ groups, pinned, route, notifications, compact = false, togg
 
 function RailAccount({ staff, compact, onOpen }) {
   return <div className="admin-rail-account">
-    <button type="button" onClick={onOpen} aria-label="Open account settings menu" className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded px-2 text-left hover:bg-cylinder-wash">
+    <button type="button" onClick={onOpen} aria-label="Open account settings menu" data-sidebar-tooltip={compact ? 'Account settings' : undefined}
+      className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded px-2 text-left hover:bg-cylinder-wash">
       <CircleUserRound size={21} className="shrink-0 text-muted" aria-hidden="true" />
       {!compact && <span className="grid min-w-0">
         <span className="truncate text-sm font-semibold">{staff.name}</span>

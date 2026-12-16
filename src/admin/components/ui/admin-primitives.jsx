@@ -43,7 +43,7 @@ const layouts = { table: [List, 'List'], cards: [LayoutGrid, 'Grid'], calendar: 
 
 export function LayoutSwitcher({ value, onChange, options = ['table', 'cards'] }) {
   return (
-    <div role="group" aria-label="Layout" className="flex flex-wrap gap-1">
+    <div role="group" aria-label="Layout" className="inline-flex max-w-full flex-wrap gap-1 rounded-[var(--admin-radius-control)] p-0.5">
       {options.map((option) => {
         const [Icon, label] = layouts[option];
         return <Button key={option} type="button" size="sm" variant={value === option ? 'primary' : 'ghost'} aria-pressed={value === option} onClick={() => onChange(option)}><Icon size={16} aria-hidden="true" />{label}</Button>;
@@ -70,17 +70,17 @@ export function Tabs({ tabs, value, panelId }) {
   return (
     <nav aria-label={panelId} className="mb-4 flex flex-wrap gap-1 border-b border-border">
       {tabs.map(({ id, label, href, as: Tab = 'a' }) => <Tab key={id} href={href} aria-current={value === id ? 'page' : undefined}
-        className={cn('rounded-t border-b-2 px-3 py-2 text-sm font-semibold hover:bg-background', value === id ? 'border-cylinder text-ink' : 'border-transparent text-muted')}>{label}</Tab>)}
+        className={cn('rounded-t-[var(--admin-radius-control)] border-b-2 px-3 py-2 text-sm font-semibold aria-[current=page]:font-bold hover:bg-background', value === id ? 'border-cylinder text-ink' : 'border-transparent text-muted')}>{label}</Tab>)}
     </nav>
   );
 }
 
 export function SidePanel({ title, children }) {
-  return <aside className="grid content-start gap-3 rounded-md border border-border bg-panel p-4" aria-label={title}><h2 className="font-bold">{title}</h2>{children}</aside>;
+  return <aside className="admin-card grid content-start gap-3 border border-border bg-panel p-4" aria-label={title}><h2 className="font-bold">{title}</h2>{children}</aside>;
 }
 
 export function StatCard({ label, value, children }) {
-  return <div className="grid gap-1 rounded-md border border-border bg-panel p-4"><p className="text-sm text-muted">{label}</p><p className="font-mono text-2xl font-semibold tabular-nums">{value}</p>{children}</div>;
+  return <div className="admin-card grid gap-1 border border-border bg-panel p-4"><p className="text-sm text-muted">{label}</p><p className="font-mono text-2xl font-semibold tabular-nums">{value}</p>{children}</div>;
 }
 
 export function Toast({ children, error = false }) {

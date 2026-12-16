@@ -152,7 +152,10 @@ test('Team Members need the Team Permission: view to see them, edit to change th
 
   await superAdmin.put(`/api/admin/staff/${id}/permissions`, { permissions: { team: 'edit' } });
 
+  assert.equal((await staff.delete(`/api/admin/team/${memberId}`)).status, 403);
+  assert.equal((await staff.post(`/api/admin/team/${memberId}/unpublish`)).status, 200);
   assert.equal((await staff.post('/api/admin/team', shailee)).status, 201);
+  assert.equal((await superAdmin.delete(`/api/admin/team/${memberId}`)).status, 200);
   assert.equal((await app.newClient().get('/api/admin/team')).status, 401);
 });
 

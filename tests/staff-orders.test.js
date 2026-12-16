@@ -50,6 +50,14 @@ test('Staff can filter and search Orders with view Permission, and edit actions 
     assert.deepEqual(check(await staff.get(`${root}?${query}`), 200).orders, []);
   }
   check(await staff.get(`${root}?status=bad`), 400);
+  const [summary] = check(await staff.get(root), 200).orders;
+  assert.deepEqual([summary.purchased, summary.lineCount, summary.items, summary.paymentMethod], ['Organic fertilizer', 1, 2, 'cash-on-delivery']);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  for (const query of [`from=${today}`, `to=${today}`, `from=${today}&to=${today}`, 'from=2020-01-01']) {
+    assert.deepEqual(check(await staff.get(`${root}?${query}`), 200).orders.map((item) => item.orderNumber), [orderNumber], query);
+  }
+  for (const query of ['to=2020-01-01', 'from=2999-01-01']) assert.deepEqual(check(await staff.get(`${root}?${query}`), 200).orders, []);
+  for (const query of ['from=2026-02-30', 'from=today', `from=${today}&to=2020-01-01`]) check(await staff.get(`${root}?${query}`), 400);
   const detail = check(await staff.get(path), 200);
   assert.equal(detail.order.customer.name, credentials.name);
   assert.deepEqual(detail.history.map(({ status, actorType, actorName }) => [status, actorType, actorName]), [['placed', 'customer', credentials.name]]);

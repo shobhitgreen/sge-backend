@@ -141,6 +141,13 @@
       "when": 1796969272603,
       "tag": "0019_product_reviews",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797319515472,
+      "tag": "0020_dashboard_indexes",
+      "breakpoints": true
     }
   ]
 }

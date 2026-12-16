@@ -1,15 +1,22 @@
 import { count, eq, isNull } from 'drizzle-orm';
 import { blogComments, enquiries, orders } from '../db/schema.js';
 import { hasPermission } from '../staff/permissions.js';
+import { createActivityFeed } from './activity.js';
+import { createOrderBoard } from './board.js';
+import { createDashboardMetrics } from './metrics.js';
 
 /** @param {import('../db/client.js').Database} database */
-export function createDashboard({ db }) {
+export function createDashboard(database) {
+  const { db } = database;
   /** Each count needs view Permission in the area it comes from. */
   const counters = {
     placedOrders: { area: 'orders', table: orders, where: eq(orders.status, 'placed') },
     unreadEnquiries: { area: 'enquiries', table: enquiries, where: isNull(enquiries.readAt) },
     pendingComments: { area: 'blog', table: blogComments, where: eq(blogComments.status, 'pending') },
   };
+  const metrics = createDashboardMetrics(database);
+  const board = createOrderBoard(database);
+  const activity = createActivityFeed(database);
 
   return {
     /**
@@ -25,5 +32,8 @@ export function createDashboard({ db }) {
       }));
       return Object.fromEntries(visible.map(([name], index) => [name, totals[index]]));
     },
+    overview: metrics.overview,
+    board: board.columns,
+    activity: activity.latest,
   };
 }

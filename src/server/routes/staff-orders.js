@@ -9,6 +9,9 @@ import { textProblem } from '../validation.js';
 const notFound = () => new HttpError(404, 'not-found', 'There is no such Order.');
 /** @param {unknown} value @returns {value is import('../orders/status.js').OrderStatus} */
 const validStatus = (value) => orderStatuses.some((status) => status === value);
+/** @param {unknown} value @returns {value is string} */
+const validDay = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z'))
+  && new Date(value + 'T00:00:00Z').toISOString().startsWith(value);
 
 /** @param {ReturnType<typeof import('../orders/staff-orders.js').createStaffOrders>} orders */
 export function staffOrderRoutes(orders) {
@@ -16,12 +19,17 @@ export function staffOrderRoutes(orders) {
   router.use((request, response, next) => { response.set('cache-control', 'no-store'); next(); });
 
   router.get('/', async (request, response) => {
-    const { q = '', status, page: rawPage = '1' } = request.query;
+    const { q = '', status, from, to, page: rawPage = '1' } = request.query;
     if (typeof q !== 'string' || q.trim().length > 254 || q.includes('\0')) throw new HttpError(400, 'invalid-input', 'Enter a valid search of up to 254 characters.');
     if (status !== undefined && !validStatus(status)) throw new HttpError(400, 'invalid-input', 'Choose an Order status.');
+    if ((from !== undefined && !validDay(from)) || (to !== undefined && !validDay(to))) throw new HttpError(400, 'invalid-input', 'Enter dates as YYYY-MM-DD.');
+    if (validDay(from) && validDay(to) && from > to) throw new HttpError(400, 'invalid-input', 'The start date must be on or before the end date.');
     const page = typeof rawPage === 'string' && /^[1-9][0-9]*$/.test(rawPage) ? Number(rawPage) : NaN;
     if (!Number.isSafeInteger(page * orderPageSize)) throw new HttpError(400, 'invalid-input', 'Enter a valid page number.');
-    response.json(await orders.list({ query: q.trim(), status: validStatus(status) ? status : undefined, page }));
+    response.json(await orders.list({
+      query: q.trim(), status: validStatus(status) ? status : undefined,
+      from: validDay(from) ? from : undefined, to: validDay(to) ? to : undefined, page,
+    }));
   });
 
   router.get('/:orderNumber', async (request, response) => {

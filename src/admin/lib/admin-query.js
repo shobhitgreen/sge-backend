@@ -1,10 +1,10 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { adminQueryOptions } from './api.js';
 
-export function useAdminQuery(path, caller, options = {}) {
-  return useQuery({ ...adminQueryOptions(path, caller, options.staleTime), ...options });
+export function useAdminQuery(path, options = {}) {
+  return useQuery({ ...adminQueryOptions(path, options.staleTime), ...options });
 }
 
-export function useAdminQueries(paths, caller, staleTime) {
-  return useQueries({ queries: paths.map((path) => adminQueryOptions(path, caller, staleTime)) });
+export function useAdminQueries(paths, staleTime) {
+  return useQueries({ queries: paths.map((path) => adminQueryOptions(path, staleTime)) });
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { adminCache, adminQueryKey } from './admin-cache.js';
 import { useAdminQueries, useAdminQuery } from './admin-query.js';
 import { canEdit, canView } from './areas.js';
+import { livePollMs } from './dashboard.js';
 
 export const pageLabels = {
   defaults: 'Site-wide defaults', home: 'Home', about: 'About', products: 'Products', projects: 'Projects',
@@ -40,9 +41,11 @@ const queues = [
 
 export function useAdminNotices(staff, home) {
   const visible = queues.filter(({ area, edit }) => edit ? canEdit(staff, area) : canView(staff, area));
-  const dashboard = useAdminQuery('/admin/dashboard', 'Home work queues', { enabled: home && visible.length > 0 });
+  const dashboard = useAdminQuery('/admin/dashboard', {
+    enabled: home && visible.length > 0, refetchInterval: home ? livePollMs : false,
+  });
   const sources = allowed(staff, catalog);
-  const publishing = useAdminQueries(sources.map(({ path }) => path), 'Publishing badges', 60_000);
+  const publishing = useAdminQueries(sources.map(({ path }) => path), 60_000);
   useEffect(() => {
     if (!home) void adminCache.cancelQueries({ queryKey: adminQueryKey('/admin/dashboard') });
   }, [home]);
@@ -82,9 +85,9 @@ export function useAdminSearch(staff, query) {
   }, [query]);
 
   const sources = allowed(staff, catalog);
-  const local = useAdminQueries(sources.map(({ path }) => path), 'Command palette catalogue');
+  const local = useAdminQueries(sources.map(({ path }) => path));
   const remoteSources = query && debounced === query ? allowed(staff, sales) : [];
-  const remote = useAdminQueries(remoteSources.map(({ path }) => path + '?' + new URLSearchParams({ q: debounced })), 'Command palette order/customer search');
+  const remote = useAdminQueries(remoteSources.map(({ path }) => path + '?' + new URLSearchParams({ q: debounced })));
   const matches = (record) => [record.title, record.subtitle].some((value) => value?.toLowerCase().includes(query.toLowerCase()));
   return {
     results: query ? [

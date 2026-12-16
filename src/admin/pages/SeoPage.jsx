@@ -32,7 +32,7 @@ const filters = [
 ];
 
 export function SeoPage({ staff, detail, mode, searchParams }) {
-  const query = useAdminQuery(root, 'Pages and SEO');
+  const query = useAdminQuery(root);
   const pages = query.data?.pages;
   const error = query.error?.message;
   const setPages = (update) => setAdminData(root, (current) => ({ pages: update(current?.pages ?? []) }));

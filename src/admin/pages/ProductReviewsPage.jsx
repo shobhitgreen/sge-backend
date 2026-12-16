@@ -18,11 +18,11 @@ export function ProductReviewsPage({ staff, status }) {
   const [mutationError, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const query = useAdminQuery(`${root}?status=${status}&page=${page}`, 'Review moderation');
+  const query = useAdminQuery(`${root}?status=${status}&page=${page}`);
   const result = query.data;
   const error = mutationError || query.error?.message;
   const refreshing = query.isFetching;
-  const products = useAdminQuery('/admin/products', 'Review product names');
+  const products = useAdminQuery('/admin/products');
   const names = Object.fromEntries((products.data?.products ?? []).map(({ id, draft }) => [id, draft.name]));
   useEffect(() => {
     if (page > 1 && query.error?.fields?.page) setPage(page - 1);

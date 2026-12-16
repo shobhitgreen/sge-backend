@@ -35,7 +35,7 @@ export function EnquiriesPage({ staff, detail, searchParams }) {
 
 function EnquiryInbox({ staff, params }) {
   const { page } = listFilters(params);
-  const query = useAdminQuery(`${root}?page=${page}`, 'Enquiry inbox');
+  const query = useAdminQuery(`${root}?page=${page}`);
   const { data } = query;
   const error = query.error?.message;
   return <>

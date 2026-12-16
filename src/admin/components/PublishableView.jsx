@@ -12,7 +12,7 @@ const statusColumn = {
 };
 
 export function PublishableView({ list, staff, editable, label, params, path, getName, getHref, getImage, extraColumns = [], filters = [],
-  renderDetails, searchText, onDuplicate, emptyAction, archive = false, statusAfterDetails = false }) {
+  renderDetails, searchText, onDuplicate, emptyAction, archive = false, statusAfterDetails = false, canRemove = true }) {
   const columns = [
     { key: 'name', label: 'Name', required: true, value: getName, render: (record, href) => (
       <div className="flex items-center gap-3">{getImage && <Thumbnail image={getImage(record)} />}
@@ -27,9 +27,9 @@ export function PublishableView({ list, staff, editable, label, params, path, ge
     <PublishingMessages list={list} loading={false} />
     <CollectionView label={label} staff={staff} path={path} params={params} rows={list.items} columns={columns} getName={getName} getHref={getHref}
       filters={[{ ...publishingStatus, options: states.filter(({ value }) => archive || value !== 'archived') }, ...filters]} searchText={searchText} busy={list.pending} error={list.loadError}
-      bulkActions={editable ? publishingBulkActions(list, archive) : undefined} emptyAction={emptyAction}
+      bulkActions={editable ? publishingBulkActions(list, archive, canRemove) : undefined} emptyAction={emptyAction}
       renderCard={(record) => <>{getImage && <Thumbnail image={getImage(record)} />}<StatusBadge status={record.status} />{renderDetails?.(record)}</>}
-      renderActions={editable ? (record, href) => <PublishingControls list={list} index={list.items.indexOf(record)} name={getName(record)} menuOnly archive={archive}
+      renderActions={editable ? (record, href) => <PublishingControls list={list} index={list.items.indexOf(record)} name={getName(record)} menuOnly archive={archive} canRemove={canRemove}
         onEdit={() => navigate(href)} onDuplicate={onDuplicate && (() => onDuplicate(record))} /> : undefined} />
   </>;
 }

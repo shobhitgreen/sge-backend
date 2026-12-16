@@ -18,7 +18,7 @@ import { ImageUploader } from './ImageUploader.jsx';
  * @param {{ editable: boolean, selectedId?: string, onSelect?: (image: object) => void, collection?: { staff: object, params: URLSearchParams } }} props
  */
 export function ImageLibrary({ editable, selectedId, onSelect, collection }) {
-  const query = useAdminQuery('/admin/images', 'Image library');
+  const query = useAdminQuery('/admin/images');
   const images = query.data?.images ?? null;
   const loadError = query.error?.message;
   const setImages = (update) => setAdminData('/admin/images', (current) => ({ images: update(current?.images ?? []) }));
@@ -107,7 +107,7 @@ function ImageTile({ image, editable, selected, onSelect, onChange }) {
 
   const preview = <img src={image.sizes.small.url} alt={image.alt} loading="lazy" className="aspect-[4/3] w-full rounded bg-background object-cover" />;
   return (
-    <li className={cn('grid min-w-0 gap-2 rounded-md border bg-panel p-2', selected ? 'border-cylinder ring-2 ring-ochre/60' : 'border-border')}>
+    <li className={cn('admin-card grid min-w-0 content-start gap-3 border bg-panel p-3', selected ? 'border-cylinder ring-2 ring-ochre/60' : 'border-border')}>
       {onSelect
         ? <button type="button" onClick={() => onSelect(image)} aria-pressed={selected} className="rounded text-left">{preview}</button>
         : preview}

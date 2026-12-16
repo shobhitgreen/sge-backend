@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, ChevronLeft, ChevronRight, Download, LayoutGrid, List, Search, SlidersHorizontal, X } from 'lucide-react';
 import { CollectionCalendar } from '@/components/CollectionCalendar.jsx';
+import { ActionMenu, MenuItem, MenuSeparator } from '@/components/ui/action-menu.jsx';
 import { DataTable, EmptyState, FilterBar, LayoutSwitcher, Skeleton } from '@/components/ui/admin-primitives.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Field, controlClass } from '@/components/ui/field.jsx';
@@ -11,10 +12,11 @@ import { Link, navigate, queryHref } from '@/lib/route.jsx';
 const pageSize = 15;
 const empty = [];
 const baseLayouts = ['table', 'cards'];
+const layoutIcons = { table: [List, 'List'], cards: [LayoutGrid, 'Grid'], calendar: [CalendarDays, 'Calendar'] };
 
 export function CollectionView({
   label, staff, path, params, rows, columns, getName, getHref, searchText = getName, renderCard, renderActions,
-  filters = empty, paging, bulkActions = empty, busy = false, error, emptyAction, pageExport = false, filterAction = 'Apply filters', calendarDate,
+  filters = empty, paging, bulkActions = empty, busy = false, error, emptyAction, pageExport = false, filterAction = 'Apply filters', calendarDate, toolbar,
 }) {
   const layouts = calendarDate ? [...baseLayouts, 'calendar'] : baseLayouts;
   const settings = viewSettings(params, layouts, columns, filters);
@@ -110,7 +112,7 @@ export function CollectionView({
   }
 
   function wrapCard(row) {
-    return <article className="grid min-w-0 content-start gap-2 rounded-md border border-border bg-panel p-3">
+    return <article className="admin-card grid min-w-0 content-start gap-3 border border-border bg-panel p-4">
       <div className="flex items-start gap-2">
         {selectable && selection(row)}
         <Link className="min-w-0 flex-1 break-words text-sm font-bold hover:underline" href={recordHref(row)}>{getName(row)}</Link>
@@ -140,7 +142,30 @@ export function CollectionView({
   ];
 
   return <>
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    {toolbar ? <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <form key={settings.q} role="search" className="relative w-full sm:max-w-sm" onSubmit={(event) => {
+        event.preventDefault();
+        update({ q: String(new FormData(event.currentTarget).get('q')).trim(), ...(paging?.localSearch && { page }) });
+      }}>
+        <Search size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
+        <input name="q" type="search" aria-label={`Search ${label.toLowerCase()}`} placeholder={`Search ${label.toLowerCase()}`} defaultValue={settings.q} maxLength={254}
+          className="h-10 w-full rounded-lg border border-border bg-panel pr-3 pl-9 text-sm placeholder:text-muted hover:border-border-strong focus:border-border-strong" />
+      </form>
+      <div className="flex flex-wrap items-center gap-2">
+        {toolbar}
+        <ActionMenu label="View options">
+          {layouts.map((layout) => <MenuItem key={layout} icon={layoutIcons[layout][0]}
+            onSelect={() => update({ layout, ...(paging && { page: page === 1 ? '' : page }) })}>
+            {layoutIcons[layout][1]} view{settings.layout === layout ? ' (current)' : ''}
+          </MenuItem>)}
+          {saved.length > 0 && <MenuSeparator />}
+          {saved.map((view, index) => <MenuItem key={view.name} onSelect={() => loadView(index)}>Open saved view “{view.name}”</MenuItem>)}
+          <MenuSeparator />
+          {pageExport && <MenuItem icon={Download} disabled={pending || Boolean(error) || !pageRows.length} onSelect={() => exportRows(label, pageRows, columns)}>Export page CSV</MenuItem>}
+          <MenuItem icon={SlidersHorizontal} onSelect={() => setDialog('configure')}>Configure view</MenuItem>
+        </ActionMenu>
+      </div>
+    </div> : <><div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <LayoutSwitcher value={settings.layout} options={layouts} onChange={(layout) => update({ layout, ...(paging && { page: page === 1 ? '' : page }) })} />
       <div className="flex flex-wrap items-center gap-2">
         {saved.length > 0 && <select aria-label="Saved views" className={controlClass + ' min-h-9 text-sm'} value="" onChange={(event) => loadView(event.target.value)}>
@@ -166,7 +191,7 @@ export function CollectionView({
       </label>)}
       <Button type="submit">{filterAction}</Button>
       {(settings.q || filters.some(({ key }) => settings[key])) && <Button type="button" variant="ghost" onClick={() => update({ q: '', ...Object.fromEntries(filters.map(({ key }) => [key, ''])) })}>Clear</Button>}
-    </FilterBar>
+    </FilterBar></>}
     {filterChips.length > 0 && <div className="mb-3 flex flex-wrap gap-1.5" aria-label="Active filters">
       {filterChips.map(([key, label]) => <Button key={key} type="button" variant="ghost" size="sm"
         className="max-w-full rounded-full border border-border bg-panel" aria-label={`Remove ${label}`} onClick={() => update({ [key]: '' })}>
