@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, max, ne, sql } from 'drizzle-orm';
 import { isUuid } from '../db/ids.js';
 import { HttpError } from '../http/errors.js';
-import { productPackInventory, products } from '../db/schema.js';
+import { featuredProducts, productPackInventory, products } from '../db/schema.js';
 import { inventoryFor } from './inventory.js';
 import { approvedRatingMap } from './reviews.js';
 import { cleanPackOptions, cleanProductFields } from './product-fields.js';
@@ -18,6 +18,7 @@ import {
 } from './limits.js';
 
 const pagesShowingProducts = ['/products'];
+export const minimumFeaturedProducts = 3;
 
 /** @param {PackSize[]} packSizes */
 const startingPrice = (packSizes) => packSizes.length ? Math.min(...packSizes.map(({ pricePaise }) => pricePaise)) : null;
@@ -137,8 +138,6 @@ function cleanBenefits(input) {
  * }} dependencies `removeFaqs` deletes a removed Product's FAQs.
  */
 export function createProducts({ database: { db }, images, website, removeFaqs }) {
-  const slugs = createUniqueSlugs(db, /** @type {any} */ (products));
-
   /** @param {unknown} input @returns {Promise<{ value: string[] } | { problem: string }>} */
   async function cleanImageIds(input) {
     const ids = input ?? [];
@@ -155,7 +154,7 @@ export function createProducts({ database: { db }, images, website, removeFaqs }
    * @param {string} [id]
    * @returns {Promise<{ value: ProductContent } | { problems: Record<string, string> }>}
    */
-  async function clean(input, id) {
+  async function clean(input, id, store = db) {
     const problems = {};
     const nameProblem = textProblem(input?.name, 'Enter the Product’s name.', maxProductNameLength);
     if (nameProblem) problems.name = nameProblem;
@@ -182,7 +181,7 @@ export function createProducts({ database: { db }, images, website, removeFaqs }
     if ('problem' in packSizes) problems.packSizes = packSizes.problem;
     const extra = cleanProductFields(input, prior, problems);
     if (extra.relatedProductIds?.length) {
-      const related = await db.select({ id: products.id }).from(products).where(inArray(products.id, extra.relatedProductIds));
+      const related = await store.select({ id: products.id }).from(products).where(inArray(products.id, extra.relatedProductIds));
       if (extra.relatedProductIds.includes(id) || related.length !== extra.relatedProductIds.length) problems.relatedProductIds = 'Choose existing Products other than this one.';
     }
     if ('value' in packSizes) {
@@ -194,13 +193,13 @@ export function createProducts({ database: { db }, images, website, removeFaqs }
         const matchesSku = (copy) => sql`lower(${copy}->>'sku') in (${sql.join(skus.map((sku) => sql`${sku}`), sql`, `)})
           or exists (select 1 from jsonb_array_elements(coalesce(${copy}->'packSizes', '[]'::jsonb)) as pack
             where lower(pack->>'sku') in (${sql.join(skus.map((sku) => sql`${sku}`), sql`, `)}))`;
-        const [existing] = await db.select({ id: products.id }).from(products)
+        const [existing] = await store.select({ id: products.id }).from(products)
           .where(and(id ? ne(products.id, id) : undefined, sql`(${matchesSku(products.draft)} or ${matchesSku(products.published)})`)).limit(1);
         if (existing) problems.sku = 'A different Product already uses one of these SKUs.';
       }
     }
 
-    const slug = await slugs.choose(input?.slug, nameProblem ? '' : input.name, id);
+    const slug = await createUniqueSlugs(store, /** @type {any} */ (products)).choose(input?.slug, nameProblem ? '' : input.name, id);
     if (slug && 'problem' in slug) problems.slug = slug.problem;
     else if (!slug && !nameProblem) problems.slug = 'Enter a slug.';
 
@@ -287,6 +286,58 @@ export function createProducts({ database: { db }, images, website, removeFaqs }
   }
 
   return {
+    /** Canonical product validation used by normal forms and bulk import previews. @param {unknown} input */
+    validate: (input) => clean(input),
+    /**
+     * Revalidates and creates a complete import in one transaction.
+     * @param {{ product: unknown, packs: { inventory: { quantity: number, lowStockThreshold: number, backorder: boolean } | null }[] }[]} entries
+     */
+    async createBatch(entries, transaction) {
+      try {
+        const perform = async (tx) => {
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext('sge-product-import'))`);
+          const cleaned = [];
+          for (const entry of entries) {
+            const result = await clean(entry.product, undefined, /** @type {any} */ (tx));
+            if ('problems' in result) return { result: /** @type {const} */ ('invalid'), problems: result.problems };
+            cleaned.push(result.value);
+          }
+          const [{ last }] = await tx.select({ last: max(products.position) }).from(products);
+          const rows = await tx.insert(products).values(cleaned.map((draft, index) => ({
+            draft, position: (last ?? -1) + index + 1,
+          }))).returning();
+          const inventory = [];
+          for (const [productIndex, entry] of entries.entries()) {
+            for (const [packIndex, source] of entry.packs.entries()) {
+              if (!source.inventory) continue;
+              inventory.push({
+                productId: rows[productIndex].id,
+                packSizeId: cleaned[productIndex].packSizes[packIndex].id,
+                quantity: source.inventory.quantity,
+                lowStockThreshold: source.inventory.lowStockThreshold,
+                backorder: source.inventory.backorder,
+              });
+            }
+          }
+          if (inventory.length) await tx.insert(productPackInventory).values(inventory);
+          return { result: /** @type {const} */ ('done'), rows };
+        };
+        const outcome = transaction ? await perform(transaction) : await db.transaction(perform);
+        if (outcome.result !== 'done') return outcome;
+        if (transaction) return outcome;
+        const items = [];
+        for (const row of outcome.rows) {
+          const detailed = await withProduct({ result: 'done', row });
+          if (detailed.result === 'done') items.push(detailed.item);
+        }
+        return { result: /** @type {const} */ ('done'), items };
+      } catch (failure) {
+        if ((failure.cause ?? failure).constraint === 'product_identifiers_unique') {
+          return { result: /** @type {const} */ ('invalid'), problems: { slug: 'A different Product already uses one of these slugs or SKUs.' } };
+        }
+        throw failure;
+      }
+    },
     /** @param {string} id */
     async read(id) {
       const row = await collection.find(id);
@@ -394,6 +445,39 @@ export function createProducts({ database: { db }, images, website, removeFaqs }
       if (!ids.length) return [];
       const { products: cards } = await this.catalogue({ ids, page: 1, pageSize: ids.length });
       return cards;
+    },
+
+    async featuredIds() {
+      const selected = await db.select({ productId: featuredProducts.productId }).from(featuredProducts)
+        .orderBy(featuredProducts.position);
+      return selected.map(({ productId }) => productId);
+    },
+
+    /** Replaces the ordered homepage selection. Draft products remain selected but are omitted from the public API until published. */
+    async setFeatured(ids) {
+      if (!Array.isArray(ids) || ids.length < minimumFeaturedProducts || !ids.every(isUuid) || new Set(ids.map((id) => id.toLowerCase())).size !== ids.length) {
+        return { result: /** @type {const} */ ('invalid'), problems: { featuredProductIds: `Choose at least ${minimumFeaturedProducts} different Products.` } };
+      }
+      if (ids.length) {
+        const found = await db.select({ id: products.id }).from(products)
+          .where(and(inArray(products.id, ids), sql`${products.archivedAt} is null`));
+        if (found.length !== ids.length) {
+          return { result: /** @type {const} */ ('invalid'), problems: { featuredProductIds: 'Choose Products that have not been archived.' } };
+        }
+      }
+      await db.transaction(async (tx) => {
+        await tx.delete(featuredProducts);
+        if (ids.length) await tx.insert(featuredProducts).values(ids.map((productId, position) => ({ productId, position })));
+      });
+      return {
+        result: /** @type {const} */ ('done'),
+        ids,
+        website: await website.refresh(['/']),
+      };
+    },
+
+    async listFeaturedPublished() {
+      return this.publishedByIds(await this.featuredIds());
     },
 
     /** @param {string} slug @returns {Promise<(PublicProduct & { pricePaise: number | null }) | null>} */

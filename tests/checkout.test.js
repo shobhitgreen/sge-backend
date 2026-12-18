@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { priya, startApp } from './harness.js';
+import { fakeMailer, priya, startApp } from './harness.js';
 
 const auth = '/api/customer/auth';
 const cart = '/api/customer/cart';
@@ -101,7 +101,8 @@ test('cancelling an order that recorded no stock debit does not create inventory
 });
 
 test('Checkout places an Order once, snapshots its lines and address, clears the Cart, and shows it to Staff', async () => {
-  const app = await startApp();
+  const mailer = fakeMailer();
+  const app = await startApp({ mailer });
   const staff = await app.signedInSuperAdmin();
   const item = await product(staff);
   const { id: customerId } = await customer(app.client);
@@ -125,6 +126,15 @@ test('Checkout places an Order once, snapshots its lines and address, clears the
   assert.equal(first.paymentMethod, 'cash-on-delivery');
   assert.equal(first.priceLabel, 'Inclusive of GST');
   assert.equal(first.totalPaise, 175100);
+  assert.equal(mailer.sent.length, 2);
+  const [customerEmail, ownerAlert] = mailer.sent;
+  assert.deepEqual(customerEmail.to, ['asha@example.com']);
+  assert.deepEqual(ownerAlert.to, mailer.staffTo);
+  assert.match(customerEmail.subject, new RegExp(first.orderNumber));
+  assert.ok(customerEmail.text.includes('42 Station Road'));
+  assert.ok(customerEmail.text.includes('25 kg · 2 × ₹450.50 = ₹901.00'));
+  assert.ok(customerEmail.text.includes('₹1,751.00'));
+  assert.ok(ownerAlert.text.includes('/admin/orders/' + first.orderNumber));
   assert.deepEqual(first.deliveryAddress, address);
   assert.deepEqual(first.lines.map(({ productName, packSizeLabel, unitPricePaise, quantity, lineTotalPaise }) => ({
     productName, packSizeLabel, unitPricePaise, quantity, lineTotalPaise,

@@ -140,6 +140,10 @@ export function publicContentRoutes({ teamMembers, faqs, products, projects, alb
     response.json({ products: await products.listPublished() });
   });
 
+  router.get('/featured-products', async (request, response) => {
+    response.json({ products: await products.listFeaturedPublished() });
+  });
+
   router.get('/catalogue', async (request, response) => {
     response.json(await products.catalogue(catalogueQuery(catalogueParameters(request.originalUrl))));
   });

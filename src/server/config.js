@@ -31,9 +31,23 @@ export function loadConfig(env) {
   const website = loadWebsiteConfig(env, problems);
   const browserOrigins = loadBrowserOrigins(env, problems);
   const email = loadEmailConfig(env, problems);
+  const whatsapp = loadWhatsAppConfig(env, problems);
 
   if (problems.length) throw new Error(`Configuration problems:\n- ${problems.join('\n- ')}\nSee .env.example.`);
-  return { databaseUrl, appOrigin, port, trustProxy, images, website, browserOrigins, email, production: env.NODE_ENV === 'production' };
+  return { databaseUrl, appOrigin, port, trustProxy, images, website, browserOrigins, email, whatsapp, production: env.NODE_ENV === 'production' };
+}
+
+/** @param {NodeJS.ProcessEnv} env @param {string[]} problems */
+function loadWhatsAppConfig(env, problems) {
+  const { WHATSAPP_PHONE_NUMBER_ID: phoneId, WHATSAPP_ACCESS_TOKEN: token, WHATSAPP_ORDER_TEMPLATE: template } = env;
+  if (!phoneId && !token && !template) return null;
+  const version = env.WHATSAPP_GRAPH_VERSION || 'v27.0';
+  const language = env.WHATSAPP_TEMPLATE_LANGUAGE || 'en_US';
+  if (!phoneId || !/^\d+$/.test(phoneId)) problems.push('WHATSAPP_PHONE_NUMBER_ID must be the business sending number ID from Meta.');
+  if (!token?.trim()) problems.push('WHATSAPP_ACCESS_TOKEN is required for WhatsApp order alerts.');
+  if (!template || !/^[a-z0-9_]+$/.test(template)) problems.push('WHATSAPP_ORDER_TEMPLATE must be an approved Meta template name.');
+  if (!/^v\d+\.\d+$/.test(version)) problems.push('WHATSAPP_GRAPH_VERSION must be a Graph API version such as v27.0.');
+  return { phoneId: phoneId ?? '', token: token ?? '', template: template ?? '', version, language };
 }
 
 const emailSettings = ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM', 'MAIL_STAFF_TO'];

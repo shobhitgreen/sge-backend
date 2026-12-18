@@ -121,31 +121,45 @@ export function createImages({ database: { db }, storage }) {
     createdAt: row.createdAt,
   });
 
+  /** @param {{ data: Buffer | undefined, alt: unknown }} upload */
+  async function prepare(upload) {
+    const problems = {};
+    if (!upload.data?.length) problems.file = 'Choose an image to upload.';
+    else if (!detectImageType(upload.data)) problems.file = 'Upload a JPEG, PNG or WebP image.';
+    const badAlt = altProblem(upload.alt);
+    if (badAlt) problems.alt = badAlt;
+    if (Object.keys(problems).length) return { result: /** @type {const} */ ('invalid'), problems };
+    try {
+      const converted = await conversions(() => convert(/** @type {Buffer} */ (upload.data)));
+      return { result: /** @type {const} */ ('done'), converted };
+    } catch (error) {
+      if (error instanceof TooManyPixels) {
+        return { result: /** @type {const} */ ('invalid'), problems: { file: `This image has too many pixels. Use one under ${maxMegapixels} megapixels.` } };
+      }
+      if (error instanceof UnreadableImage) {
+        return { result: /** @type {const} */ ('invalid'), problems: { file: 'This image could not be read. Try saving it again or choose another file.' } };
+      }
+      throw error;
+    }
+  }
+
   return {
+    /** Validates and decodes an image without saving it. @param {{ data: Buffer | undefined, alt: unknown }} upload */
+    async validateUpload(upload) {
+      const prepared = await prepare(upload);
+      return prepared.result === 'done'
+        ? { result: /** @type {const} */ ('done') }
+        : prepared;
+    },
+
     /**
      * @param {{ data: Buffer | undefined, alt: unknown, uploadedBy: string | null, uploadedByCustomer?: string | null, importKey?: string }} upload
      * @returns {Promise<Outcome>}
      */
     async upload({ data, alt, uploadedBy, uploadedByCustomer = null, importKey }) {
-      const problems = {};
-      if (!data?.length) problems.file = 'Choose an image to upload.';
-      else if (!detectImageType(data)) problems.file = 'Upload a JPEG, PNG or WebP image.';
-      const badAlt = altProblem(alt);
-      if (badAlt) problems.alt = badAlt;
-      if (Object.keys(problems).length) return { result: 'invalid', problems };
-
-      let converted;
-      try {
-        converted = await conversions(() => convert(/** @type {Buffer} */ (data)));
-      } catch (error) {
-        if (error instanceof TooManyPixels) {
-          return { result: 'invalid', problems: { file: `This image has too many pixels. Use one under ${maxMegapixels} megapixels.` } };
-        }
-        if (error instanceof UnreadableImage) {
-          return { result: 'invalid', problems: { file: 'This image could not be read. Try saving it again or choose another file.' } };
-        }
-        throw error;
-      }
+      const prepared = await prepare({ data, alt });
+      if (prepared.result !== 'done') return prepared;
+      const { converted } = prepared;
 
       const id = randomUUID();
       const saved = [];
@@ -194,6 +208,16 @@ export function createImages({ database: { db }, storage }) {
     async findImported(importKey) {
       const [row] = await db.select().from(images).where(eq(images.importKey, importKey)).limit(1);
       return row && toImage(row);
+    },
+
+    /** Removes an image and every stored size. Intended for compensating failed atomic imports. @param {string} id */
+    async remove(id) {
+      if (!isUuid(id)) return false;
+      const [row] = await db.delete(images).where(eq(images.id, id)).returning();
+      if (!row) return false;
+      const sizes = /** @type {Record<SizeName, StoredSize>} */ (row.sizes);
+      await Promise.allSettled(Object.values(sizes).map(({ key }) => storage.remove(key)));
+      return true;
     },
 
     /**

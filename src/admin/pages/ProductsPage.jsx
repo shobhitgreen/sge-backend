@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, guardAdminNavigation, navigate, queryHref } from '@/lib/route.jsx';
 import { ProductReviewsPage } from '@/pages/ProductReviewsPage.jsx';
 import { RouteState } from '@/pages/RouteState.jsx';
-import { ArrowDown, ArrowLeft, ArrowUp, MessageSquareText, PackagePlus, Plus, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Eye, MessageSquareText, PackagePlus, Plus, Star, X } from 'lucide-react';
+import { FeaturedProductsDialog } from '@/components/FeaturedProductsDialog.jsx';
 import { PublishableView } from '@/components/PublishableView.jsx';
 import { ProductDescriptionEditor } from '@/components/ProductDescriptionEditor.jsx';
 import { ProductFaqFields } from '@/components/ProductFaqFields.jsx';
 import { ProductPrice, ProductStock, ProductStockDialog, productPacks, productPrice } from '@/components/ProductInventory.jsx';
 import { ProductCsvImport } from '@/components/ProductCsvImport.jsx';
+import { ProductDraftPreview } from '@/components/ProductDraftPreview.jsx';
 import { ProductCatalogueFields, ProductShippingFields, ProductSpecifications, RelatedProductsField, VariantFields, packExtraFields, packExtraPayload, readProductFields } from '@/components/ProductFields.jsx';
 import { PageHeader } from '@/components/AdminLayout.jsx';
 import { FaqsLink } from '@/components/FaqsLink.jsx';
@@ -43,6 +45,7 @@ function ProductCatalogue({ staff, detail, searchParams }) {
   const editable = canEdit(staff, 'products');
   const list = usePublishableList('/admin/products', { listName: 'products', itemName: 'product' });
   const [stockId, setStockId] = useState(null);
+  const [featuredOpen, setFeaturedOpen] = useState(false);
   const adding = detail === 'new';
   const record = detail && !adding ? list.items?.find(({ id }) => id === detail) : null;
   const view = Object.fromEntries(searchParams);
@@ -76,6 +79,7 @@ function ProductCatalogue({ staff, detail, searchParams }) {
       {record && <StatusBadge status={record.status} />}
       {!detail && <>
         <Link href="/admin/products/reviews/pending" className={buttonVariants({ variant: 'ghost' })}><MessageSquareText className="size-4" aria-hidden="true" />Reviews</Link>
+        {editable && list.items && <Button type="button" variant="ghost" onClick={() => setFeaturedOpen(true)}><Star className="size-4" aria-hidden="true" />Featured products</Button>}
         {editable && list.items && <ProductCsvImport onImported={list.include} />}
         {addButton}
       </>}
@@ -134,6 +138,7 @@ function ProductCatalogue({ staff, detail, searchParams }) {
         onDuplicate={({ id }) => navigate(href('/new', { copy: id }))} />
     </>}
     {stockRecord && <ProductStockDialog key={stockRecord.id} list={list} record={stockRecord} editable={editable} onClose={() => setStockId(null)} />}
+    {featuredOpen && list.items && <FeaturedProductsDialog records={list.items} onClose={() => setFeaturedOpen(false)} />}
   </>;
 }
 
@@ -197,6 +202,7 @@ function ProductForm({ staff, initial, records, record, list, onSave, onSaved, o
   const errorSummary = useRef(null);
   const [unsaved, setUnsaved] = useState(false);
   const [stockOpen, setStockOpen] = useState(false);
+  const [preview, setPreview] = useState(null);
   const markDirty = () => {
     dirty.current = true;
     setUnsaved(true);
@@ -215,6 +221,37 @@ function ProductForm({ staff, initial, records, record, list, onSave, onSaved, o
     return () => { remove(); window.removeEventListener('beforeunload', beforeUnload); };
   }, []);
   const shownSlug = slugEdited ? slug : slugFromText(name);
+
+  function previewFrom(form) {
+    const data = new FormData(form);
+    const linkLabel = String(data.get('learnMoreLabel')).trim();
+    const linkHref = String(data.get('learnMoreHref')).trim();
+    const fields = readProductFields(data);
+    return {
+      ...fields,
+      name,
+      slug: shownSlug,
+      ...description,
+      shortDescription: String(data.get('shortDescription') ?? '').trim(),
+      kind,
+      quotationLink: kind === 'display-only' && data.get('quotationLink') === 'on',
+      images: images.map(({ image }) => image),
+      benefits: String(data.get('benefits') ?? '').split('\n').map((item) => item.trim()).filter(Boolean),
+      learnMore: linkLabel || linkHref ? { label: linkLabel, href: linkHref } : null,
+      packSizes: kind === 'orderable' ? packSizes.map((row) => ({
+        ...row,
+        pricePaise: paiseFromRupees(row.price),
+        mrpPaise: row.mrp.trim() ? paiseFromRupees(row.mrp) : null,
+        salePricePaise: row.sale.trim() ? paiseFromRupees(row.sale) : null,
+      })) : [],
+      seo: {
+        title: String(data.get('seoTitle') ?? '').trim(),
+        description: String(data.get('seoDescription') ?? '').trim(),
+        image: seoImage,
+      },
+      relatedProducts: fields.relatedProductIds.map((id) => records.find((item) => item.id === id)).filter(Boolean),
+    };
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -307,6 +344,9 @@ function ProductForm({ staff, initial, records, record, list, onSave, onSaved, o
       status={pending ? 'Saving draft…' : unsaved ? 'Unsaved changes' : record ? 'Draft up to date' : undefined}
       actions={<>
         <Button type="button" size="sm" variant="ghost" onClick={onCancel} disabled={busy}>{record ? 'Back to products' : 'Cancel'}</Button>
+        <Button type="button" size="sm" disabled={busy} onClick={(event) => setPreview(previewFrom(event.currentTarget.form))}>
+          <Eye className="size-4" aria-hidden="true" />Preview
+        </Button>
         <Button type="submit" size="sm" variant={canPublish && !unsaved ? 'secondary' : 'primary'} disabled={busy}>Save draft</Button>
         {canPublish && <Button type="button" size="sm" variant="primary" disabled={busy || unsaved} onClick={() => {
           setErrors({});
@@ -439,6 +479,7 @@ function ProductForm({ staff, initial, records, record, list, onSave, onSaved, o
       </div>
     </section>}
     {record && stockOpen && <ProductStockDialog record={record} list={list} editable onClose={closeStock} />}
+    {preview && <ProductDraftPreview product={preview} onClose={() => setPreview(null)} />}
   </>;
 }
 

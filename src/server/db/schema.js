@@ -86,6 +86,14 @@ export const products = pgTable('products', {
   index('products_archived_at_index').on(table.archivedAt),
 ]);
 
+/** Ordered homepage selection. A Product may be selected before publishing; the public API omits non-live rows. */
+export const featuredProducts = pgTable('featured_products', {
+  productId: uuid('product_id').primaryKey().references(() => products.id, { onDelete: 'cascade' }),
+  position: integer('position').notNull(),
+}, (table) => [
+  uniqueIndex('featured_products_position_unique').on(table.position),
+]);
+
 export const productPackInventory = pgTable('product_pack_inventory', {
   productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'cascade' }),
   packSizeId: uuid('pack_size_id').notNull(),
@@ -104,6 +112,22 @@ export const productIdentifiers = pgTable('product_identifiers', {
 }, (table) => [
   primaryKey({ name: 'product_identifiers_unique', columns: [table.kind, table.value] }),
   index('product_identifiers_owner_index').on(table.productId),
+]);
+
+export const productImportJobs = pgTable('product_import_jobs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  staffId: uuid('staff_id').notNull().references(() => staff.id, { onDelete: 'cascade' }),
+  status: text('status', { enum: ['ready', 'invalid', 'processing', 'completed'] }).notNull(),
+  payload: jsonb('payload').notNull(),
+  report: jsonb('report').notNull(),
+  createdProductIds: jsonb('created_product_ids').notNull().default([]),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('product_import_jobs_staff_created_index').on(table.staffId, table.createdAt),
+  index('product_import_jobs_expires_index').on(table.expiresAt),
+  check('product_import_jobs_status_valid', sql`${table.status} in ('ready', 'invalid', 'processing', 'completed')`),
 ]);
 
 export const reviewStatuses = /** @type {const} */ (['pending', 'approved', 'rejected']);

@@ -12,9 +12,10 @@ const orderNotFound = () => new HttpError(404, 'not-found', 'There is no such Or
  *   orders: ReturnType<typeof import('../orders/customer-orders.js').createCustomerOrders>,
  *   addresses: ReturnType<typeof import('../customers/delivery-addresses.js').createDeliveryAddresses>,
  *   cart: ReturnType<typeof import('../cart/cart.js').createCart>,
+ *   notifyOrder: ReturnType<typeof import('../orders/order-notifications.js').createOrderNotifier>,
  * }} dependencies
  */
-export function checkoutRoutes({ orders, addresses, cart }) {
+export function checkoutRoutes({ orders, addresses, cart, notifyOrder }) {
   const router = Router();
 
   router.get('/', async (request, response) => {
@@ -27,8 +28,10 @@ export function checkoutRoutes({ orders, addresses, cart }) {
   });
 
   router.post('/', async (request, response) => {
-    const { order, replayed } = await orders.place(response.locals.customer, checkoutInput(request.body));
+    const customer = response.locals.customer;
+    const { order, replayed } = await orders.place(customer, checkoutInput(request.body));
     response.status(replayed ? 200 : 201).json({ order });
+    if (!replayed) void notifyOrder(order, customer).catch(() => console.error('Could not prepare notifications for ' + order.orderNumber));
   });
   return router;
 }

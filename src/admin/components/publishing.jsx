@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { ArrowDown, ArrowUp, Copy, EyeOff, Pencil, Trash2 } from 'lucide-react';
 import { ActionMenu, MenuItem, MenuSeparator } from '@/components/ui/action-menu.jsx';
 import { Button } from '@/components/ui/button.jsx';
-import { FormAlert, FormSuccess, FormWarning } from '@/components/ui/form-alert.jsx';
+import { FormAlert, FormWarning } from '@/components/ui/form-alert.jsx';
 import { StateLabel } from '@/components/ui/state.jsx';
 import { api } from '@/lib/api';
 import { invalidateAdminWrite, setAdminData } from '@/lib/admin-cache.js';
 import { useAdminQuery } from '@/lib/admin-query.js';
 import { Skeleton } from '@/components/ui/admin-primitives.jsx';
 import { moved } from '@/lib/utils';
+import { showToast } from '@/lib/toast.js';
 
 /** @type {Record<string, { label: string, tone: 'live' | 'waiting' | 'idle' }>} */
 export const statuses = {
@@ -114,7 +115,9 @@ export function usePublishableList(path, { listName, itemName }) {
       try {
         for (const { id } of records) {
           try {
-            const result = await api(`${path}/${id}${removed ? '' : '/' + action}`, { method: removed ? 'DELETE' : 'POST', invalidate: false });
+            const result = await api(`${path}/${id}${removed ? '' : '/' + action}`, {
+              method: removed ? 'DELETE' : 'POST', invalidate: false, toast: false,
+            });
             updated.push([id, result[itemName]]);
             if (result.website && result.website !== 'refreshed') website = result.website;
           } catch (error) { failure ??= error; }
@@ -124,6 +127,11 @@ export function usePublishableList(path, { listName, itemName }) {
         const count = updated.length;
         const outcome = websiteMessage(`${count} of ${records.length} records updated.`, website);
         setMessage({ ...outcome, error: failure?.message });
+        if (count) showToast({
+          title: `${count} record${count === 1 ? '' : 's'} updated`,
+          description: failure ? `${records.length - count} could not be updated.` : undefined,
+          tone: failure ? 'warning' : 'success',
+        });
         return outcome.success ?? outcome.warning;
       } finally {
         if (updated.length) void invalidateAdminWrite(path);
@@ -148,7 +156,6 @@ export function PublishingMessages({ list, loading = true }) {
     <div className="mb-4 grid gap-2 empty:hidden">
       <FormAlert>{list.loadError ?? list.message.error}</FormAlert>
       <FormWarning>{list.message.warning}</FormWarning>
-      <FormSuccess>{list.message.success}</FormSuccess>
       {loading && list.items === null && !list.loadError && <Skeleton />}
     </div>
   );

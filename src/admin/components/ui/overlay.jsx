@@ -2,7 +2,7 @@ import { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import { Button } from './button.jsx';
 
-export function Modal({ title, onClose, children, drawer = false, wide = false, initialFocus }) {
+export function Modal({ title, onClose, children, drawer = false, wide = false, initialFocus, className = '' }) {
   const dialog = useRef(null);
   const titleId = useId();
   useEffect(() => {
@@ -20,7 +20,7 @@ export function Modal({ title, onClose, children, drawer = false, wide = false, 
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
-      className={drawer ? 'admin-dialog admin-drawer' : 'admin-dialog'}
+      className={`${drawer ? 'admin-dialog admin-drawer' : 'admin-dialog'} ${className}`.trim()}
       data-wide={wide || undefined}
       onCancel={(event) => { event.preventDefault(); onClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}

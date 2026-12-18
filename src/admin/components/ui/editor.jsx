@@ -47,11 +47,12 @@ const savingNotes = {
  *   pending: boolean,
  *   error?: string,
  *   saveLabel?: string,
+ *   onPreview?: (form: HTMLFormElement) => void,
  *   editing?: ReturnType<typeof useContentEdits>,
  *   children: import('react').ReactNode,
  * }} props `status` is the item's publishing status, or absent for a new item. `saveLabel` replaces "Save Draft" when saving is not a Draft.
  */
-export function EditorForm({ title, status, onSubmit, onCancel, pending, error, saveLabel = 'Save Draft', editing, children }) {
+export function EditorForm({ title, status, onSubmit, onCancel, onPreview, pending, error, saveLabel = 'Save Draft', editing, children }) {
   const titleId = useId();
   const note = status !== undefined || saveLabel === 'Save Draft' ? savingNotes[status ?? 'new'] : null;
   return (
@@ -60,6 +61,7 @@ export function EditorForm({ title, status, onSubmit, onCancel, pending, error, 
         side={note && <>{status && <StatusBadge status={status} />}<p className="text-sm text-muted">{note}</p></>}
         actions={<>
           <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>Cancel</Button>
+          {onPreview && <Button type="button" onClick={(event) => onPreview(event.currentTarget.form)} disabled={pending}>Preview</Button>}
           <Button type="submit" variant="primary" disabled={pending}>{pending ? 'Saving…' : saveLabel}</Button>
         </>}>
         <div onChange={editing?.markDirty} className="grid min-w-0 content-start gap-4 rounded-md border border-border bg-panel p-4 sm:p-5">

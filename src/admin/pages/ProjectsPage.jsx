@@ -3,6 +3,7 @@ import { Link, navigate, queryHref } from '@/lib/route.jsx';
 import { RouteState } from '@/pages/RouteState.jsx';
 import { ArrowDown, ArrowUp, FolderPlus, Plus, X } from 'lucide-react';
 import { PublishableView } from '@/components/PublishableView.jsx';
+import { ProjectDraftPreview } from '@/components/ProjectDraftPreview.jsx';
 import { ProjectProseEditor } from '@/components/ProjectProseEditor.jsx';
 import { PageHeader } from '@/components/AdminLayout.jsx';
 import { FaqsLink } from '@/components/FaqsLink.jsx';
@@ -163,39 +164,50 @@ function ProjectForm({ title, staff, initial, status, onSave, onCancel }) {
   const [detailImages, setDetailImages] = useState(initial?.detailImages ?? []);
   const [errors, setErrors] = useState({});
   const [pending, setPending] = useState(false);
+  const [preview, setPreview] = useState(null);
   const shownSlug = slugEdited ? slug : slugFromText(projectTitle);
   const imagesEditable = canEditImages(staff);
 
+  function detailsFrom(formElement) {
+    const form = new FormData(formElement);
+    const text = (name) => String(form.get(name) ?? '');
+    return {
+      title: projectTitle,
+      seo: seoFromForm(form, seoImage),
+      slug: shownSlug,
+      status: text('status'),
+      region: text('region'),
+      location: text('location'),
+      summary: text('summary'),
+      intro: text('intro'),
+      keyFiguresTitle: text('keyFiguresTitle'),
+      keyFigures: keyFigures.map(figureFrom),
+      figureTables: tables.map((table) => ({
+        title: table.title,
+        text: table.text,
+        rows: table.rows.map(figureFrom),
+        total: table.total.label.trim() ? figureFrom(table.total) : null,
+      })),
+      steps: steps.map(({ title: stepTitle, text: stepText, noteTitle, noteText }) => ({ title: stepTitle, text: stepText, noteTitle, noteText })),
+      galleryTitle: text('galleryTitle'),
+      galleryText: text('galleryText'),
+      heroImage,
+      coverImage,
+      detailImages,
+      heroImageId: heroImage?.id ?? null,
+      coverImageId: coverImage?.id ?? null,
+    };
+  }
+
   async function submit(event) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const text = (name) => String(form.get(name) ?? '');
     setPending(true);
     setErrors({});
     try {
+      const details = detailsFrom(event.currentTarget);
       await onSave({
-        title: projectTitle,
-        seo: seoFromForm(form, seoImage),
-        slug: shownSlug,
-        status: text('status'),
-        region: text('region'),
-        location: text('location'),
-        summary: text('summary'),
-        intro: text('intro'),
-        keyFiguresTitle: text('keyFiguresTitle'),
-        keyFigures: keyFigures.map(figureFrom),
-        figureTables: tables.map((table) => ({
-          title: table.title,
-          text: table.text,
-          rows: table.rows.map(figureFrom),
-          total: table.total.label.trim() ? figureFrom(table.total) : null,
-        })),
-        steps: steps.map(({ title: stepTitle, text: stepText, noteTitle, noteText }) => ({ title: stepTitle, text: stepText, noteTitle, noteText })),
-        galleryTitle: text('galleryTitle'),
-        galleryText: text('galleryText'),
-        heroImageId: heroImage?.id ?? null,
-        coverImageId: coverImage?.id ?? null,
-        detailImages: detailImages.map(({ image, caption }) => ({ imageId: image.id, caption })),
+        ...details,
+        detailImages: details.detailImages.map(({ image, caption }) => ({ imageId: image.id, caption })),
       }, editing.markSaved);
     } catch (error) {
       setErrors(formErrors(error));
@@ -207,7 +219,9 @@ function ProjectForm({ title, staff, initial, status, onSave, onCancel }) {
   const changeTable = (index, change) => changed(setTables)((current) => current.map((table, at) => (at === index ? { ...table, ...change } : table)));
 
   return (
-    <EditorForm title={title} status={initial ? status : undefined} onSubmit={submit} onCancel={onCancel} editing={editing} pending={pending} error={errors.form}>
+    <>
+    <EditorForm title={title} status={initial ? status : undefined} onSubmit={submit} onCancel={onCancel}
+      onPreview={(form) => setPreview(detailsFrom(form))} editing={editing} pending={pending} error={errors.form}>
         <div className="grid gap-4">
           <h3 className="text-lg font-bold">About the Project</h3>
           <Field label="Title" name="title" value={projectTitle} onChange={(event) => setProjectTitle(event.target.value)} autoComplete="off" required maxLength={maxTitleLength} error={errors.title} />
@@ -303,5 +317,7 @@ function ProjectForm({ title, staff, initial, status, onSave, onCancel }) {
         </div>
 
     </EditorForm>
+    {preview && <ProjectDraftPreview project={preview} onClose={() => setPreview(null)} />}
+    </>
   );
 }

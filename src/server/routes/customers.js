@@ -17,12 +17,13 @@ const addressNotFound = () => new HttpError(404, 'not-found', 'There is no such 
  *   addresses: ReturnType<typeof import('../customers/delivery-addresses.js').createDeliveryAddresses>,
  *   cart: ReturnType<typeof import('../cart/cart.js').createCart>,
  *   orders: ReturnType<typeof import('../orders/customer-orders.js').createCustomerOrders>,
+ *   notifyOrder: ReturnType<typeof import('../orders/order-notifications.js').createOrderNotifier>,
  *   blogComments: import('../blog/comments.js').BlogComments,
  *   reviews: import('../products/reviews.js').ProductReviews,
  *   images: import('../images/images.js').Images,
  *   secureCookies: boolean,
  * }} dependencies */
-export function customerRoutes({ customers, addresses, cart, orders, blogComments, reviews, images, secureCookies }) {
+export function customerRoutes({ customers, addresses, cart, orders, notifyOrder, blogComments, reviews, images, secureCookies }) {
   const router = Router();
   const cookieOptions = { httpOnly: true, sameSite: /** @type {const} */ ('strict'), secure: secureCookies, path: '/api/customer' };
   router.use((request, response, next) => {
@@ -71,7 +72,7 @@ export function customerRoutes({ customers, addresses, cart, orders, blogComment
 
   router.get('/auth/me', signedIn, (request, response) => response.json({ customer: response.locals.customer }));
   router.use('/cart', signedIn, cartRoutes(cart));
-  router.use('/checkout', signedIn, checkoutRoutes({ orders, addresses, cart }));
+  router.use('/checkout', signedIn, checkoutRoutes({ orders, addresses, cart, notifyOrder }));
   router.use('/orders', signedIn, customerOrderRoutes(orders));
   router.use('/blog', signedIn, customerBlogCommentRoutes(blogComments));
   router.use(signedIn, customerReviewRoutes({ reviews, images }));

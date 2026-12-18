@@ -20,6 +20,7 @@ import { blogRoutes } from './routes/blog.js';
 import { staffBlogCommentRoutes } from './routes/blog-comments.js';
 import { createCustomerOrders } from './orders/customer-orders.js';
 import { createStaffOrders } from './orders/staff-orders.js';
+import { createOrderNotifier } from './orders/order-notifications.js';
 import { customerRoutes } from './routes/customers.js';
 import { dashboardRoutes } from './routes/dashboard.js';
 import { publicEnquiryRoutes, staffEnquiryRoutes } from './routes/enquiries.js';
@@ -29,6 +30,7 @@ import { productRoutes } from './routes/products.js';
 import { publishableRoutes } from './routes/publishable.js';
 import { publicContentRoutes } from './routes/public-content.js';
 import { createProductReviews } from './products/reviews.js';
+import { createProductImports } from './products/imports.js';
 import { publicSeoRoutes, staffSeoRoutes } from './routes/seo.js';
 import { settingsRoutes } from './routes/settings.js';
 import { staffAuthRoutes } from './routes/staff-auth.js';
@@ -50,6 +52,7 @@ import { areas } from './staff/permissions.js';
  *     website?: import('./config.js').WebsiteConfig | null,
  *     browserOrigins?: string[],
  *     email?: import('./config.js').EmailConfig | null,
+ *     whatsapp?: import('./orders/order-notifications.js').WhatsAppConfig | null,
  *   },
  *   mailer?: import('./email/mailer.js').Mailer,
  * }} dependencies `mailer` replaces the one built from `config.email`, for tests.
@@ -86,6 +89,7 @@ export function createApp({ database, config, mailer = createMailer(config.email
     addresses,
     cart: createCart(database),
     orders,
+    notifyOrder: createOrderNotifier({ mailer, appOrigin: config.appOrigin, whatsapp: config.whatsapp }),
     blogComments,
     reviews,
     images,
@@ -121,7 +125,11 @@ export function createApp({ database, config, mailer = createMailer(config.email
     notFound: 'There is no such Team Member.',
   }));
   app.use('/api/admin/faqs', faqRoutes({ faqs: content.faqs }));
-  app.use('/api/admin/products', productRoutes({ products: content.products, reviews }));
+  app.use('/api/admin/products', productRoutes({
+    products: content.products,
+    imports: createProductImports({ database, products: content.products, images }),
+    reviews,
+  }));
   app.use('/api/admin/projects', publishableRoutes({
     listFor: () => content.projects,
     itemName: 'project',

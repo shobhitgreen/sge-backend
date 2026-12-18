@@ -194,6 +194,13 @@ export class Client {
   put(path, body, options) { return this.request('PUT', path, { ...options, body }); }
   patch(path, body, options) { return this.request('PATCH', path, { ...options, body }); }
 
+  /** Downloads a binary response while keeping the current session. @param {string} path */
+  async binary(path) {
+    const cookie = [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; ');
+    const response = await fetch(this.baseUrl + path, { headers: { origin, ...(cookie && { cookie }) } });
+    return { status: response.status, headers: response.headers, data: Buffer.from(await response.arrayBuffer()) };
+  }
+
   /**
    * Uploads an image the way the admin panel's form does.
    * @param {{ data?: Buffer, filename?: string, type?: string, alt?: string }} upload

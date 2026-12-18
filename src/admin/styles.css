@@ -246,6 +246,8 @@
   }
   .admin-dialog[data-wide] { width: min(42rem, calc(100% - 1.5rem)); }
   .admin-dialog::backdrop { background: #0c201c80; }
+  .admin-scrollbar-hidden { scrollbar-width: none; }
+  .admin-scrollbar-hidden::-webkit-scrollbar { display: none; }
   .admin-drawer { inset: 0 auto 0 0; width: min(20rem, 90vw); height: 100dvh; max-height: none; margin: 0; border-radius: 0 var(--admin-radius-dialog) var(--admin-radius-dialog) 0; overscroll-behavior: contain; }
   .admin-drawer .admin-nav-link { min-height: 2.75rem; }
   .admin-drawer .admin-pin { width: 2.75rem; height: 2.75rem; }
@@ -266,6 +268,15 @@
   @media (min-width: 80rem) {
     .admin-main { padding: var(--admin-space-8); }
   }
+}
+
+@keyframes admin-toast-enter {
+  from { opacity: 0; transform: translateY(.75rem) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.admin-toast {
+  animation: admin-toast-enter var(--admin-duration-layout) var(--admin-ease-layout) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

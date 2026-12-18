@@ -22,10 +22,10 @@ export function RowsEditor({ legend, itemName, rows, onChange, columns, newRow, 
   /** @param {number} index @param {object} change */
   const change = (index, change) => onChange(rows.map((row, at) => (at === index ? { ...row, ...change } : row)));
   return (
-    <fieldset className="grid gap-2">
+    <fieldset className="grid min-w-0 gap-2">
       <legend className="text-sm font-semibold">{legend}</legend>
       {rows.length > 0 && (
-        <div className="hidden items-end gap-2 px-2 sm:flex" aria-hidden="true">
+        <div className="hidden min-w-0 items-end gap-2 px-2 2xl:flex" aria-hidden="true">
           {columns.map(({ field, label, className }) => (
             <span key={field} className={cn('text-xs font-semibold text-muted', className ?? 'min-w-36 flex-1')}>{label}</span>
           ))}

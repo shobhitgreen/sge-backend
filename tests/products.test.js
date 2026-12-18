@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import ExcelJS from 'exceljs';
 import sharp from 'sharp';
+import { excelImportLimits, productWorkbookTemplate } from '../src/server/products/excel.js';
 import { startApp, startFakeWebsite } from './harness.js';
 
 const dryFertilizer = {
@@ -35,6 +37,107 @@ const publicProducts = async (client) => (await client.get('/api/public/products
 
 /** @param {import('./harness.js').Client} client @param {string} slug */
 const publicProduct = async (client, slug) => (await client.get(`/api/public/productDetails/${slug}`)).body.product;
+
+const workbookType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+function addWorkbookRow(sheet, record) {
+  const headers = sheet.getRow(1).values.slice(1);
+  sheet.addRow(headers.map((header) => record[header] ?? ''));
+}
+
+async function productWorkbook(products) {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(/** @type {any} */ (await productWorkbookTemplate()));
+  for (const name of ['Products', 'Packs', 'Inventory', 'Images', 'Specifications']) {
+    const sheet = workbook.getWorksheet(name);
+    if (sheet.rowCount > 1) sheet.spliceRows(2, sheet.rowCount - 1);
+  }
+  for (const [index, product] of products.entries()) {
+    const key = `product-${index + 1}`;
+    addWorkbookRow(workbook.getWorksheet('Products'), {
+      'Product key': key,
+      Name: product.name,
+      Slug: product.slug,
+      'Product SKU': product.sku ?? '',
+      Kind: product.kind ?? 'orderable',
+      Description: product.description ?? 'Imported from a tested workbook.',
+      Benefits: product.benefits ?? '',
+      Tags: product.tags ?? '',
+      'Quotation link': false,
+      'COD available': true,
+      'SEO title': product.embeddedImage ? `${product.name} SEO` : '',
+      'SEO description': product.embeddedImage ? `Learn about ${product.name}.` : '',
+    });
+    for (const [packIndex, pack] of (product.packs ?? [{ label: '25 kg bag', price: 450, quantity: 10 }]).entries()) {
+      const packKey = `pack-${packIndex + 1}`;
+      addWorkbookRow(workbook.getWorksheet('Packs'), {
+        'Product key': key,
+        'Pack key': packKey,
+        Label: pack.label,
+        'Price rupees': pack.price,
+        'Out of stock': false,
+        SKU: pack.sku ?? '',
+      });
+      addWorkbookRow(workbook.getWorksheet('Inventory'), {
+        'Product key': key,
+        'Pack key': packKey,
+        Quantity: pack.quantity,
+        'Low stock threshold': 2,
+        Backorder: false,
+      });
+    }
+    if (product.embeddedImage) {
+      const sheet = workbook.getWorksheet('Images');
+      const row = sheet.rowCount + 1;
+      addWorkbookRow(sheet, {
+        'Product key': key,
+        Order: 1,
+        'Alt text': product.imageAlt ?? `${product.name} product`,
+        'Pack key': 'pack-1',
+        'SEO image': true,
+      });
+      const imageId = workbook.addImage({ buffer: product.embeddedImage, extension: 'png' });
+      sheet.addImage(imageId, { tl: { col: 6, row: row - 1 }, ext: { width: 120, height: 80 } });
+      sheet.getRow(row).height = 65;
+    }
+  }
+  return Buffer.from(await workbook.xlsx.writeBuffer());
+}
+
+function uploadWorkbook(client, data, { filename = 'products.xlsx', type = workbookType } = {}) {
+  const form = new FormData();
+  form.set('workbook', new Blob([new Uint8Array(data)], { type }), filename);
+  return client.request('POST', '/api/admin/products/import/preview', { form });
+}
+
+test('Staff curate ordered featured products and the public API returns only published selections', async () => {
+  const app = await startApp();
+  const staff = await app.signedInSuperAdmin();
+  const first = (await staff.post('/api/admin/products', dryFertilizer)).body.product;
+  const second = (await staff.post('/api/admin/products', biogas)).body.product;
+  const third = (await staff.post('/api/admin/products', { ...biogas, name: 'Third featured product', slug: 'third-featured' })).body.product;
+  const fourth = (await staff.post('/api/admin/products', { ...biogas, name: 'Fourth featured product', slug: 'fourth-featured' })).body.product;
+  await staff.post(`/api/admin/products/${first.id}/publish`);
+
+  const selection = [second.id, first.id, third.id, fourth.id];
+  const saved = await staff.put('/api/admin/products/featured', { ids: selection });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.body.featuredProductIds, selection);
+  assert.deepEqual((await staff.get('/api/admin/products/featured')).body, {
+    featuredProductIds: selection,
+    minimum: 3,
+  });
+  assert.deepEqual((await app.client.get('/api/public/featured-products')).body.products.map(({ id }) => id), [first.id]);
+
+  await staff.post(`/api/admin/products/${second.id}/publish`);
+  assert.deepEqual((await app.client.get('/api/public/featured-products')).body.products.map(({ id }) => id), [second.id, first.id]);
+
+  const tooFew = await staff.put('/api/admin/products/featured', { ids: [first.id, second.id] });
+  assert.equal(tooFew.status, 400);
+  const duplicate = await staff.put('/api/admin/products/featured', { ids: [first.id, first.id, third.id] });
+  assert.equal(duplicate.status, 400);
+  assert.ok(duplicate.body.error.fields.featuredProductIds);
+});
 
 test('formatted descriptions strip pasted styling and unsafe content while retaining the plain summary', async () => {
   const app = await startApp();
@@ -79,6 +182,120 @@ test('CSV import creates valid drafts, reports bad rows and archive preserves th
   assert.equal((await staff.post(`${path}/archive`)).body.product.status, 'archived');
   assert.equal((await app.client.get('/api/public/productDetails/imported-product')).status, 404);
   assert.equal((await staff.post(`${path}/publish`)).body.product.status, 'published');
+});
+
+test('Excel import previews and atomically creates inventory-backed drafts exactly once', async () => {
+  const app = await startApp();
+  const staff = await app.signedInSuperAdmin();
+  const template = await staff.binary('/api/admin/products/import/template');
+  assert.equal(template.status, 200);
+  assert.match(template.headers.get('content-type'), /spreadsheetml/);
+  assert.match(template.headers.get('content-disposition'), /sge-product-import-template\.xlsx/);
+
+  const embeddedImage = await sharp({ create: { width: 160, height: 100, channels: 3, background: '#2f6f4e' } }).png().toBuffer();
+  const workbook = await productWorkbook([{
+    name: 'Workbook fertilizer',
+    slug: 'workbook-fertilizer',
+    sku: 'SGE-WORKBOOK',
+    benefits: 'Easy application|Organic input',
+    tags: 'soil|organic',
+    packs: [
+      { label: '25 kg bag', price: 450.5, quantity: 18, sku: 'SGE-WORKBOOK-25' },
+      { label: '50 kg bag', price: 825, quantity: 7, sku: 'SGE-WORKBOOK-50' },
+    ],
+    embeddedImage,
+    imageAlt: 'Green bag of workbook fertilizer',
+  }]);
+  const preview = await uploadWorkbook(staff, workbook);
+  assert.equal(preview.status, 201, JSON.stringify(preview.body));
+  assert.equal(preview.body.import.status, 'ready');
+  assert.deepEqual(
+    { products: preview.body.import.report.productCount, packs: preview.body.import.report.packCount, inventory: preview.body.import.report.inventoryCount },
+    { products: 1, packs: 2, inventory: 2 },
+  );
+  assert.equal(preview.body.import.report.imageCount, 1);
+  assert.deepEqual(preview.body.import.report.errors, []);
+
+  const path = `/api/admin/products/import/${preview.body.import.id}/confirm`;
+  const [first, repeated] = await Promise.all([staff.post(path), staff.post(path)]);
+  assert.deepEqual([first.status, repeated.status], [200, 200]);
+  const responses = [first.body, repeated.body];
+  assert.deepEqual(responses.map(({ repeated: retry }) => retry).sort(), [false, true]);
+  const product = responses[0].products[0];
+  assert.equal(product.status, 'draft');
+  assert.equal(product.draft.slug, 'workbook-fertilizer');
+  assert.equal(product.draft.packSizes[0].pricePaise, 45050);
+  assert.equal(product.draft.images.length, 1);
+  const imageId = product.draft.images[0].id;
+  assert.equal(product.draft.packSizes[0].image.id, imageId);
+  assert.equal(product.draft.seo.image.id, imageId);
+  assert.equal((await staff.get('/api/admin/images')).body.images.some(({ id }) => id === imageId), true);
+  assert.deepEqual(product.inventory.map(({ quantity }) => quantity).sort((a, b) => a - b), [7, 18]);
+  assert.equal((await app.client.get('/api/public/productDetails/workbook-fertilizer')).status, 404);
+  assert.equal((await staff.get('/api/admin/products')).body.products.filter(({ draft }) => draft.slug === 'workbook-fertilizer').length, 1);
+});
+
+test('Excel import rejects malformed, unsafe and internally duplicate workbooks', async () => {
+  const app = await startApp();
+  const staff = await app.signedInSuperAdmin();
+  assert.equal((await uploadWorkbook(staff, Buffer.from('not an xlsx'))).status, 400);
+  assert.equal((await uploadWorkbook(staff, Buffer.from('text'), { type: 'text/plain' })).status, 400);
+  assert.equal((await uploadWorkbook(staff, Buffer.alloc(excelImportLimits.bytes + 1))).status, 400);
+
+  const duplicate = await productWorkbook([
+    { name: 'First duplicate', slug: 'same-workbook-slug', sku: 'DUPLICATE-SKU' },
+    { name: 'Second duplicate', slug: 'same-workbook-slug', sku: 'DUPLICATE-SKU' },
+  ]);
+  const preview = await uploadWorkbook(staff, duplicate);
+  assert.equal(preview.status, 201);
+  assert.equal(preview.body.import.status, 'invalid');
+  assert.ok(preview.body.import.report.errors.some(({ column }) => column === 'Slug'));
+  assert.ok(preview.body.import.report.errors.some(({ column }) => column === 'Product SKU'));
+  assert.equal((await staff.post(`/api/admin/products/import/${preview.body.import.id}/confirm`)).status, 409);
+
+  const formula = new ExcelJS.Workbook();
+  await formula.xlsx.load(/** @type {any} */ (await productWorkbook([{ name: 'Formula product', slug: 'formula-product' }])));
+  formula.getWorksheet('Products').getCell('B2').value = { formula: '"Unsafe"', result: 'Unsafe' };
+  const formulaPreview = await uploadWorkbook(staff, Buffer.from(await formula.xlsx.writeBuffer()));
+  assert.equal(formulaPreview.body.import.status, 'invalid');
+  assert.ok(formulaPreview.body.import.report.errors.some(({ message }) => /Formulas are not allowed/.test(message)));
+});
+
+test('Excel confirmation rolls back the full batch when catalogue uniqueness changes after preview', async () => {
+  const app = await startApp();
+  const staff = await app.signedInSuperAdmin();
+  const embeddedImage = await sharp({ create: { width: 120, height: 80, channels: 3, background: '#604020' } }).png().toBuffer();
+  const workbook = await productWorkbook([
+    { name: 'First atomic product', slug: 'first-atomic-product', embeddedImage },
+    { name: 'Second atomic product', slug: 'second-atomic-product' },
+  ]);
+  const preview = await uploadWorkbook(staff, workbook);
+  assert.equal(preview.body.import.status, 'ready', JSON.stringify(preview.body));
+  const imagesBefore = (await staff.get('/api/admin/images')).body.images.length;
+  assert.equal((await staff.post('/api/admin/products', { ...dryFertilizer, name: 'New conflict', slug: 'second-atomic-product' })).status, 201);
+  const confirmed = await staff.post(`/api/admin/products/import/${preview.body.import.id}/confirm`);
+  assert.equal(confirmed.status, 409);
+  assert.equal(confirmed.body.error.code, 'import-stale');
+  const products = (await staff.get('/api/admin/products')).body.products;
+  assert.equal(products.some(({ draft }) => draft.slug === 'first-atomic-product'), false);
+  assert.equal(products.filter(({ draft }) => draft.slug === 'second-atomic-product').length, 1);
+  assert.equal((await staff.get('/api/admin/images')).body.images.length, imagesBefore);
+});
+
+test('Excel Product import requires edit permission and preview ownership', async () => {
+  const app = await startApp();
+  const { superAdmin, staff, id } = await app.withStaffMember();
+  const workbook = await productWorkbook([{ name: 'Permission import', slug: 'permission-import' }]);
+  await superAdmin.put(`/api/admin/staff/${id}/permissions`, { permissions: { products: 'view' } });
+  assert.equal((await staff.binary('/api/admin/products/import/template')).status, 403);
+  assert.equal((await uploadWorkbook(staff, workbook)).status, 403);
+
+  await superAdmin.put(`/api/admin/staff/${id}/permissions`, { permissions: { products: 'edit' } });
+  assert.equal((await staff.binary('/api/admin/products/import/template')).status, 200);
+  const preview = await uploadWorkbook(staff, workbook);
+  assert.equal(preview.status, 201);
+  assert.equal((await superAdmin.post(`/api/admin/products/import/${preview.body.import.id}/confirm`)).status, 404);
+  assert.equal((await staff.post(`/api/admin/products/import/${preview.body.import.id}/confirm`)).status, 200);
 });
 
 test('deleting a product frees its slug and SKU so the same row can be imported again', async () => {
